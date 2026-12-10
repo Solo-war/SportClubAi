@@ -72,6 +72,7 @@ onMounted(load)
         <div>Ограничения: {{ names(answers.limitation_iris) || 'не заявлены' }}</div>
         <p v-if="state.status === 'draft'">Показан профиль по последней завершённой анкете. Сейчас открыт черновик.</p>
       </section>
+      <p v-if="state.status === 'completed'"><RouterLink to="/app/plans/new">Подобрать план</RouterLink></p>
       <p><RouterLink to="/app/questionnaire">Редактировать анкету</RouterLink></p>
     </template>
     <p v-else-if="state"><RouterLink to="/app/questionnaire">Заполнить анкету</RouterLink></p>

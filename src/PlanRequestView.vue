@@ -1,0 +1,168 @@
+<script setup>
+import { ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { api } from './api/client.js'
+import { levels, weekdays } from './profileLabels.js'
+
+const route = useRoute()
+const router = useRouter()
+const endpoint = '/plans/requests'
+const attemptStorage = 'sportclubai.pending-plan-request'
+const result = ref(null)
+const error = ref(null)
+const pending = ref(false)
+const selectedId = ref(null)
+let operation = 0
+
+const reasons = {
+  SESSION_TIME_LIMIT_EXCEEDED: 'Варианты превышают лимит длительности занятия.',
+  NO_TEMPLATE_FOR_GOAL: 'Для этой цели и числа занятий пока нет шаблона.',
+  KNOWN_CONTRAINDICATION: 'Есть конфликт с указанным ограничением.',
+  GOAL_MISMATCH: 'Позиция не подходит под цель занятия.',
+  EQUIPMENT_UNAVAILABLE: 'Для варианта требуется другое оборудование.',
+  LIMITATION_EVIDENCE_MISSING: 'Для проверки ограничений не хватает сведений.',
+  CATALOG_NOT_VERIFIED: 'Запись каталога требует проверки.',
+  CATALOG_DATA_INCOMPLETE: 'Не хватает сведений о позиции.',
+}
+
+function optionTitle(option) {
+  const minutes = option.sessions.map((session) => session.estimated_total_minutes)
+  const min = Math.min(...minutes)
+  const max = Math.max(...minutes)
+  return `Вариант на ${min === max ? min : `${min}–${max}`} минут`
+}
+
+async function act(action) {
+  const current = ++operation
+  pending.value = true
+  error.value = null
+  try {
+    await action(() => current === operation)
+  } catch (failure) {
+    if (current !== operation) return
+    if (failure.status === 401) await router.replace('/app/login')
+    else error.value = failure
+  } finally {
+    if (current === operation) pending.value = false
+  }
+}
+
+function load() {
+  const id = route.params.requestId
+  return act(async (isCurrent) => {
+    const data = await api(`${endpoint}/${encodeURIComponent(id)}`)
+    if (isCurrent()) result.value = data
+  })
+}
+
+function generate() {
+  if (pending.value) return
+  return act(async (isCurrent) => {
+    const key = sessionStorage.getItem(attemptStorage) ?? crypto.randomUUID()
+    sessionStorage.setItem(attemptStorage, key)
+    const data = await api(endpoint, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': key },
+      body: { mode: 'new_plan' },
+    })
+    if (!isCurrent()) return
+    sessionStorage.removeItem(attemptStorage)
+    await router.push(`/app/plans/requests/${data.request_id}`)
+  })
+}
+
+watch(() => route.params.requestId, (id) => {
+  operation += 1
+  result.value = null
+  error.value = null
+  selectedId.value = null
+  pending.value = false
+  if (id) void load()
+}, { immediate: true })
+</script>
+
+<template>
+  <main class="cabinet">
+    <h1>Варианты плана</h1>
+    <p v-if="pending" role="status">{{ route.params.requestId ? 'Загружаем результат…' : 'Подбираем варианты…' }}</p>
+    <div v-if="error" role="alert">
+      <p>{{ error.message }}</p>
+      <RouterLink v-if="error.code === 'PROFILE_INCOMPLETE'" to="/app/questionnaire">Открыть анкету</RouterLink>
+      <button v-else-if="error.status !== 404" type="button" @click="route.params.requestId ? load() : generate()">
+        Повторить
+      </button>
+    </div>
+
+    <button v-if="!route.params.requestId && !pending && !error" type="button" @click="generate">
+      Подобрать варианты
+    </button>
+
+    <template v-if="result">
+      <div v-if="result.options.length" class="result-grid">
+        <article
+          v-for="option in result.options"
+          :key="option.option_id"
+          class="form-panel"
+          :class="{ 'selected-option': selectedId === option.option_id }"
+        >
+          <h2>{{ optionTitle(option) }}</h2>
+          <div>Уровень шаблона: {{ levels[option.template_level] }}</div>
+          <div v-if="option.explanation.preferred_session_minutes !== null">
+            Отклонение от предпочтительной длительности за неделю:
+            {{ option.explanation.total_preference_distance }} мин.
+          </div>
+          <ul class="sessions">
+            <li v-for="session in option.sessions" :key="session.weekday">
+              <strong>{{ weekdays[session.weekday - 1] }} · {{ session.estimated_total_minutes }} мин.</strong>
+              <ul>
+                <li v-for="(position, index) in session.positions" :key="index">
+                  {{ position.display_name ?? position.exercise_iri }}
+                </li>
+              </ul>
+            </li>
+          </ul>
+          <div class="form-actions">
+            <button type="button" :aria-pressed="selectedId === option.option_id" @click="selectedId = option.option_id">
+              Выбрать
+            </button>
+            <span v-if="selectedId === option.option_id" role="status">Вариант выбран</span>
+          </div>
+        </article>
+      </div>
+      <div v-else class="form-panel">
+        <p>{{ reasons[result.review.reason_code] ?? 'Подходящие варианты пока недоступны.' }}</p>
+        <p>{{ result.review.status === 'resolved' ? 'Проверка завершена' : 'Передано сотруднику для проверки' }}</p>
+        <RouterLink to="/app/questionnaire">Изменить условия анкеты</RouterLink>
+      </div>
+    </template>
+
+    <p v-if="route.params.requestId">
+      <RouterLink to="/app/plans/new">{{ result?.review?.status === 'resolved' ? 'Пересчитать' : 'Новый подбор' }}</RouterLink>
+    </p>
+    <p><RouterLink to="/app/profile">Вернуться к профилю</RouterLink></p>
+  </main>
+</template>
+
+<style scoped>
+.result-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+}
+
+.result-grid h2,
+.result-grid ul,
+.form-panel > p {
+  margin: 0;
+}
+
+.sessions,
+.sessions ul {
+  padding-inline-start: 1.15rem;
+}
+
+.selected-option {
+  border-color: #1e6347;
+  background: #e7f4eb;
+}
+</style>
