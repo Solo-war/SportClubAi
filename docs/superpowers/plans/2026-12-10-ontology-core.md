@@ -113,7 +113,30 @@ For each task, run the named test command immediately after writing the test (ex
 
 ## Parallelism and handoff
 
-The Native lead owns the contracts, version model, Task 4–7 integration and final acceptance. Independent agents may audit seven OWL records, assess external source provenance, and build the Pellet regression matrix in parallel. After Task 1's interfaces are fixed, an agent can implement Task 2 and another Task 3 in isolated worktrees; the Native lead integrates sequentially. Do not let agents concurrently edit backend/catalog/main.py or backend/plan_contract.py.
+### Model assignment
+
+| Work | Executor | Model / reasoning | Boundary |
+|---|---|---|---|
+| Cross-service contracts, OWA policy, versioning, merge decisions | Native lead | Current session model; model switching is unavailable | Owns shared interfaces and final integration |
+| Ontology/domain review, source/license assessment, architecture conflicts | Independent agent | GPT-6.2 Sol / High | Read-only report; no product edits |
+| Python implementation, API logic and automated tests | Implementation agent when parallel; otherwise Native | GPT-6 Luna / Medium | One task and its exclusive file set |
+| Vue implementation or browser tests | UI agent when present | GPT-6 Luna / Medium | Vue/client files only, after contract is fixed |
+| Documentation updates | Documentation agent | GPT-6 Luna / Low | Docs only; must not change contracts silently |
+| Final whole-branch review | Fresh reviewer agent | GPT-6.2 Sol / High | Read-only; review package + spec + ledger |
+
+### Ordered waves
+
+| Wave | Work | Agent schedule and dependency |
+|---|---|---|
+| 0. Baseline | Native checks branch, migrations, tests and interfaces; records baseline | Sequential, Native only |
+| 1. OWL loader | Task 1 implementation | One Luna/Medium implementation agent or Native. No parallel writer because this creates the snapshot interface. |
+| 2. Independent verification | Task 2 Pellet test/command and Task 3 supplement/API | After Task 1 interface is fixed, two Luna/Medium agents may work in separate worktrees in parallel. Task 2 owns verify_ontology.py/reasoning tests; Task 3 owns supplement.py/catalog tests/main.py. Native reviews each integration sequentially and resolves shared dependency/config changes. |
+| 3. Admission policy | Task 4 | Sequential after Task 3, Luna/Medium or Native; it consumes Candidate semantics and is a safety-critical shared rule. |
+| 4. Existing plan flows | Task 5 | Sequential, Native owns plan_requests.py, publication.py, current_plan.py and cross-service context/version choices. A Luna/Medium agent may prepare isolated tests only after Native freezes exact interfaces. |
+| 5. Explanations/UI | Task 6 | Backend diagnostics first, then Vue. Luna/Medium UI agent may work after error codes and response shape are frozen; do not overlap Task 5 files. |
+| 6. Acceptance/docs/review | Task 7 | A Luna/Low agent may update result documentation after evidence exists. Then one fresh GPT-6.2 Sol/High reviewer checks the whole branch. Native handles any fix pass and final suite. |
+
+Do not let two agents edit the same file or shared contract at once. Every agent receives a task brief, exact allowed files, the model/reasoning from this table, required RED→GREEN evidence, and a return format listing changed files and command output. Agent work is sequential at integration gates even when isolated tasks in one wave run concurrently. Existing synthetic fixtures remain explicit test/demo inputs; never silently promote them to the production catalog.
 
 ## Scope boundary
 
@@ -121,4 +144,4 @@ Importing wearable data and allowing staff/online trainer to assert restrictions
 
 ## Self-review
 
-Coverage: OWL load, real references, contraindications, OWA, explanations, review deduplication, Pellet, generation/publication/revalidation, version drift and old synthetic tests all have owner tasks. No catalog database, per-request Pellet, automatic clinical approval, new public API or new service is introduced. Existing client/training DB ownership and internal HTTP boundaries are preserved.
+Coverage: OWL load, real references, contraindications, OWA, explanations, review deduplication, Pellet, generation/publication/revalidation, version drift and old synthetic tests all have owner tasks. No catalog database, per-request Pellet, automatic clinical approval, new public API or new service is introduced. Existing client/training DB ownership and internal HTTP boundaries are preserved. Unknown client limitation status blocks confirmation; the client may clarify only their own declaration. Activity imports cannot alter this state or mark a club visit.

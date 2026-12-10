@@ -86,7 +86,17 @@ For each task, run its tests after writing them (expected FAIL for missing behav
 
 ## Parallelism and handoff
 
-Native lead owns privacy/consent decisions, clients/training context semantics and final end-to-end acceptance. An independent agent can investigate Health Connect permissions and another can inspect an authorized export sample. Code agents work in isolated branches on Android reader or parser only after Tasks 1–2 establish the DTO.
+| Wave | Work | Executor / model | Dependency and file boundary |
+|---|---|---|---|
+| 1 | Task 1 provenance migration and questionnaire provenance | Native owns clients_db and contract; Luna/Medium agent can implement tests in separate worktree after interface freeze | Must finish before self-report logic or imports |
+| 2 | Task 2 three-state self-report and current context behavior | Native integrates; Luna/Medium agent may implement backend clients tests/logic on assigned files | Sequential after Task 1; keep actor/source as client self-report |
+| 3a | Health Connect native reader | Kotlin agent, GPT-6 Luna / Medium | Starts only after Android shell and import DTO are fixed; owns Android module only |
+| 3b | Import API, persistence and deduplication | Separate Python agent, GPT-6 Luna / Medium | Can run in parallel with 3a once DTO is frozen; owns clients import files/migration only, not Android |
+| 3c | Current platform permission and policy audit | Read-only agent, GPT-6.2 Sol / High | Parallel with 3a/3b; report only, no code |
+| 4 | Vendor export parser for supplied sample | Luna/Medium agent | Sequential after real sample is provided; one parser per approved format |
+| Final | Privacy, schema, permission and cross-service review | Fresh GPT-6.2 Sol / High reviewer; docs result updates GPT-6 Luna / Low | Reviewer read-only after merged integration; Native fixes and runs final acceptance |
+
+Native owns privacy consent, client/training context semantics, merge order and end-to-end acceptance. All agents receive exact model/reasoning, task brief, exclusive files and a required test/output report. No two agents write the same file. If no Android shell or export sample exists, the corresponding wave stays unstarted rather than being represented by a placeholder implementation.
 
 ## Self-review
 
