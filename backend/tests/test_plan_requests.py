@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -109,7 +110,6 @@ def test_s07_retry_after_recovery(signed_in, fixtures):
         assert failed.json()["error"]["code"] == "CATALOG_UNAVAILABLE"
     finally:
         compose("start", "catalog")
-    import time
     for _ in range(25):
         result = generate(signed_in)
         if result.status_code != 503:
@@ -157,3 +157,21 @@ def test_payload_fingerprint_mismatch(signed_in, fixtures):
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "IDEMPOTENCY_KEY_REUSED"
     assert generate(signed_in, "new", mode="replace_item").status_code == 422
+
+
+def test_clients_outage_preserves_logical_attempt(signed_in, fixtures):
+    complete(signed_in, fixtures)
+    compose("stop", "clients")
+    try:
+        failed = generate(signed_in)
+        assert failed.status_code == 503
+        assert failed.json()["error"]["code"] == "PROFILE_SERVICE_UNAVAILABLE"
+    finally:
+        compose("start", "clients")
+    for _ in range(25):
+        result = generate(signed_in)
+        if result.status_code != 503:
+            break
+        time.sleep(0.2)
+    assert result.status_code == 201
+    assert get_counts(result.json()["request_id"]) == [1, 0, 1]

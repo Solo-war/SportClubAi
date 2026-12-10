@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from './api/client.js'
 import { levels, weekdays } from './profileLabels.js'
@@ -70,6 +70,8 @@ function generate() {
     await router.push(`/app/plans/requests/${data.request_id}`)
   })
 }
+
+onBeforeUnmount(() => { operation += 1 })
 
 watch(() => route.params.requestId, (id) => {
   operation += 1

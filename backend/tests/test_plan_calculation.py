@@ -65,3 +65,33 @@ def test_combination_limits_and_deduplication(fixtures):
     assert all(o.template_key == "template_short" for o in result.options)
     short.session_template.slots = []
     assert calculate_plan(context, templates.model_copy(update={"entries": [short]}), catalog).status == "no_options"
+
+
+def test_missing_facts_remain_distinct_from_known_exclusions(fixtures):
+    context, templates, catalog = inputs(fixtures)
+    short, long = catalog.candidates
+    long.required_equipment_ids = None
+    catalog.candidates = [long]
+    catalog.unknown_iris = [short.exercise_iri]
+    result = calculate_plan(context, templates, catalog)
+    assert result.status == "review_required"
+    assert result.reason_code == "CATALOG_DATA_INCOMPLETE"
+    assert {d.exercise_iri for d in result.diagnostics} == {short.exercise_iri, long.exercise_iri}
+
+    short.exercise_focus = "cardio_endurance"
+    long.required_equipment_ids = ["rack"]
+    catalog.candidates = [short, long]
+    catalog.unknown_iris = []
+    result = calculate_plan(context, templates, catalog)
+    assert result.status == "no_options"
+    assert {d.code for d in result.diagnostics} == {"GOAL_MISMATCH", "EQUIPMENT_UNAVAILABLE"}
+
+
+def test_unknown_mandatory_position_still_requires_time(fixtures):
+    context, templates, catalog = inputs(fixtures, max_session_minutes=25)
+    short = templates.entries[0]
+    extra = short.session_template.slots[0].model_copy(update={"exercise_pool_iris": ["urn:unknown"]})
+    short.session_template.slots.append(extra)
+    result = calculate_plan(context, templates.model_copy(update={"entries": [short]}), catalog)
+    assert result.status == "no_options"
+    assert result.reason_code == "SESSION_TIME_LIMIT_EXCEEDED"

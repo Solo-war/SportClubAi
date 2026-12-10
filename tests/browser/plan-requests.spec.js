@@ -43,3 +43,27 @@ test('показывает причину пустого результата и
   await page.getByRole('button', { name: 'Подобрать варианты' }).click()
   await expect(page.getByRole('link', { name: 'Открыть анкету' })).toBeVisible()
 })
+
+test('поздний ответ подбора не прерывает переход к профилю', async ({ page }) => {
+  let release
+  const delayed = new Promise((resolve) => { release = resolve })
+  await page.route('**/api/v1/clients/me/questionnaire', (route) => route.fulfill({ json: { status: 'missing' } }))
+  await page.route('**/api/v1/plans/requests', async (route) => {
+    await delayed
+    await route.fulfill({ status: 201, json: results.options_ready })
+  })
+  await page.route('**/api/v1/plans/requests/*', (route) => route.fulfill({ json: results.options_ready }))
+  await page.goto('/app/plans/new')
+  const request = page.waitForRequest((request) => request.url().endsWith(path) && request.method() === 'POST')
+  await page.getByRole('button', { name: 'Подобрать варианты' }).click()
+  await request
+  await page.getByRole('link', { name: 'Вернуться к профилю' }).click()
+  const response = page.waitForResponse((response) => response.url().endsWith(path) && response.status() === 201)
+  release()
+  await response
+  await expect(page.getByRole('heading', { name: 'Тренировочный профиль' })).toBeVisible()
+  // The result view must not issue its GET after the abandoned POST completes.
+  const navigation = page.waitForRequest((request) => request.url().includes(`${path}/`), { timeout: 500 })
+  await expect(navigation).rejects.toThrow('Timeout')
+  await expect(page).toHaveURL(/\/app\/profile$/)
+})

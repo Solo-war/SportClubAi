@@ -103,13 +103,14 @@ def calculate_plan(context: PlanContext, templates: TemplateCatalog, catalog: Ca
             pools.append(pool)
 
         for combination in product(*pools):
-            available = [candidate for _, candidate, _ in combination if candidate]
-            total = template.session_template.overhead_minutes + sum(
-                candidate.estimated_position_minutes or 0 for candidate in available
+            # A position is at least one minute, including when its exact duration is missing.
+            minimum_total = template.session_template.overhead_minutes + sum(
+                (candidate.estimated_position_minutes if candidate else None) or 1
+                for _, candidate, _ in combination
             )
             if any(diagnostic and diagnostic.status == "excluded" for _, _, diagnostic in combination):
                 continue
-            if total > context.answers.max_session_minutes:
+            if minimum_total > context.answers.max_session_minutes:
                 diagnostic = Diagnostic(exercise_iri=None, status="excluded", code="SESSION_TIME_LIMIT_EXCEEDED")
                 diagnostics[diagnostic.model_dump_json()] = diagnostic
                 continue
@@ -123,7 +124,7 @@ def calculate_plan(context: PlanContext, templates: TemplateCatalog, catalog: Ca
                              prescription=slot.prescription)
                 for slot, (iri, candidate, _) in zip(slots, combination, strict=True)
             ]
-            options.append(option_for(context, template, positions, total))
+            options.append(option_for(context, template, positions, minimum_total))
 
     unique = {}
     for option in sorted(options, key=rank):

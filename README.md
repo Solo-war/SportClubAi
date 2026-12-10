@@ -11,6 +11,8 @@ npm ci
 npm run build
 export POSTGRES_PASSWORD="$(openssl rand -hex 20)"
 export SERVICE_KEY="$(openssl rand -hex 32)"
+export TRAINING_DB_PASSWORD="$(openssl rand -hex 20)"
+export PLAN_CATALOG_SOURCE=synthetic
 export DEMO_PASSWORD="$(openssl rand -hex 16)"
 docker compose up -d --build --wait
 docker compose exec -T -e DEMO_PASSWORD clients python -m backend.clients.seed
@@ -20,7 +22,9 @@ docker compose exec -T -e DEMO_PASSWORD clients python -m backend.clients.seed
 
 Для разработки можно указать `PUBLIC_ORIGIN=http://127.0.0.1:5186,http://localhost:5173` при запуске Compose и открыть URL, который выводит `npm run dev`. Если Vite выбрал другой порт, укажите его origin. Для HTTPS за внешним прокси задайте точный `PUBLIC_ORIGIN` и `COOKIE_SECURE=true`.
 
-На `/app` доступны учебные карточки выбора плана. Справочник анкеты основан на проекции учебных фикстур `S01`, `S05`, `S06` и `S18` в `backend/demo/fixtures.json`.
+На `/app` доступны учебные карточки выбора плана. Подбор из профиля использует учебные фикстуры в `backend/demo/fixtures.json`. Без `PLAN_CATALOG_SOURCE=synthetic` API подбора отвечает `503 CATALOG_UNAVAILABLE`.
+
+При обновлении с версии анкеты сохраните прежний `POSTGRES_PASSWORD` для существующего тома. Задайте новый `TRAINING_DB_PASSWORD` один раз и сохраните его для повторных запусков. Сервис `training-db-init` создаёт отдельную роль и базу `training_db`, а миграции выполняет Training. Том анкет при обновлении сохраняется.
 
 ## Проверка
 
@@ -40,3 +44,5 @@ docker compose -p "$TEST_COMPOSE_PROJECT" down
 ```
 
 Тесты создают отдельные учётные записи в тестовом томе. Для установленного Chromium можно задать `CHROMIUM_PATH`. API-тесты проверяют вход, справочники, валидацию, ревизии и конкурентное сохранение. Браузерный сценарий проходит реальный путь через Nginx, FastAPI и PostgreSQL.
+
+Сценарий подбора проверяет исходный порядок 25/35 минут, смену порядка при предпочтении 35 минут, восстановление результата и одну ручную задачу для двух расчётов с лимитом 20 минут.
