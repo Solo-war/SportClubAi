@@ -33,7 +33,7 @@ async function load() {
   error.value = ''
   try {
     state.value = await api(questionnairePath)
-    currentPlan.value = (await api('/plans/current')).current
+    currentPlan.value = state.value.profile ? (await api('/plans/current')).current : null
     if (answers.value?.available_equipment_ids.length || answers.value?.limitation_iris.length) {
       void loadReferences()
     }

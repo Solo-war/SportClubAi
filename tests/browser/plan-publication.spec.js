@@ -2,14 +2,9 @@ import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
 const ready = JSON.parse(readFileSync(new URL('../fixtures/plan-responses.json', import.meta.url))).options_ready
-const publication = {
-  status: 'published', plan_id: '00000000-0000-0000-0000-000000000010',
-  plan_version_id: '00000000-0000-0000-0000-000000000011', version_status: 'active',
-}
-const current = {
-  current: { ...publication, version_no: 1, execution_allowed: true, blocked_reason: null, reason_codes: [],
-    sessions: ready.options[0].sessions },
-}
+const { publication, current } = JSON.parse(readFileSync(
+  new URL('../fixtures/plan-publication-responses.json', import.meta.url),
+))
 
 test('повторяет подтверждение после потери ответа и открывает текущий план', async ({ page }) => {
   await page.route('**/api/v1/plans/requests/*', (route) => route.fulfill({ json: ready }))
@@ -56,4 +51,13 @@ test('устаревший вариант предлагает пересчит�
   await page.getByRole('button', { name: 'Выбрать', exact: true }).first().click()
   await page.getByRole('button', { name: 'Подтвердить план' }).click()
   await expect(page.getByRole('link', { name: 'Пересчитать варианты' })).toBeVisible()
+})
+
+test('после публикации новый подбор предлагает открыть текущий план', async ({ page }) => {
+  await page.route('**/api/v1/plans/requests', (route) => route.fulfill({
+    status: 409, json: { error: { code: 'PLAN_ALREADY_EXISTS', message: 'У вас уже есть текущий план' } },
+  }))
+  await page.goto('/app/plans/new')
+  await page.getByRole('button', { name: 'Подобрать варианты' }).click()
+  await expect(page.getByRole('link', { name: 'Открыть текущий план' })).toBeVisible()
 })

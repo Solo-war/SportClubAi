@@ -5,12 +5,14 @@ from backend.catalog.main import demo_data
 from backend.common import application
 from backend.training.clients import check_session
 from backend.training.plan_requests import router
+from backend.training.publication import router as publication_router
+from backend.training.current_plan import router as current_router
 
 app = application()
-from backend.training.publication import router as publication_router
 
 app.include_router(router)
 app.include_router(publication_router)
+app.include_router(current_router)
 
 
 @app.get("/api/v1/plans/form-options")
@@ -27,7 +29,3 @@ def form_options(request: Request):
         "equipment": catalog["equipment"],
         "limitations": catalog["limitations"],
     }
-
-from backend.training.current_plan import router as current_router
-
-app.include_router(current_router)

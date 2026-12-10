@@ -271,6 +271,139 @@
       }
     },
     {
+      "id": "S08",
+      "feature_ref": "F09",
+      "client_key": "demo_client",
+      "steps": [
+        "Generate two options",
+        "Complete a different profile revision using questionnaire_patch_after_generation",
+        "Confirm option_short from the old request"
+      ],
+      "expected": {
+        "http": 409,
+        "error_code": "STALE_OPTIONS",
+        "ui_state": "stale",
+        "published_version_count": 0
+      },
+      "questionnaire_patch_after_generation": {
+        "preferred_session_minutes": 30
+      }
+    },
+    {
+      "id": "S09",
+      "feature_ref": "F11",
+      "client_key": "demo_client",
+      "steps": [
+        "Generate two options",
+        "Confirm option_short",
+        "Repeat the same confirmation",
+        "Try confirming option_long from the same request"
+      ],
+      "expected": {
+        "first_confirm_http": 201,
+        "status": "published",
+        "version_status": "active",
+        "replay_http": 200,
+        "replay_returns_same_plan_id_and_version_id": true,
+        "other_option_http": 409,
+        "other_option_error_code": "REQUEST_ALREADY_CONFIRMED",
+        "published_version_count": 1
+      },
+      "other_option_confirmation_idempotency_key": "different key from first confirmation"
+    },
+    {
+      "id": "S11",
+      "feature_ref": "F12",
+      "client_key": "demo_client",
+      "steps": [
+        "Generate options as demo_client",
+        "Read the resulting request as another_client",
+        "Try publishing its option as another_client"
+      ],
+      "expected": {
+        "cross_client_get_http": 404,
+        "cross_client_confirm_http": 404,
+        "foreign_data_exposed": false,
+        "published_version_count": 0
+      }
+    },
+    {
+      "id": "S14",
+      "feature_ref": "F11",
+      "client_key": "demo_client",
+      "steps": [
+        "Generate two options",
+        "Confirm the two different options concurrently using separate idempotency keys and transactions"
+      ],
+      "expected": {
+        "confirm_status_codes_any_order": [
+          201,
+          409
+        ],
+        "losing_error_code": "REQUEST_ALREADY_CONFIRMED",
+        "published_version_count": 1,
+        "current_plans_count": 1
+      }
+    },
+    {
+      "id": "S16",
+      "feature_ref": "F08/F09",
+      "client_key": "demo_client",
+      "questionnaire_patch_after_publication": {
+        "preferred_session_minutes": 30
+      },
+      "steps": [
+        "Publish option_short",
+        "Complete the changed questionnaire",
+        "GET current plan",
+        "Revalidate the same current plan version",
+        "GET current plan again"
+      ],
+      "expected": {
+        "first_get_execution_allowed": false,
+        "first_get_blocked_reason": "REVALIDATION_REQUIRED",
+        "revalidation_http": 200,
+        "revalidation_result": "passed",
+        "second_get_execution_allowed": true,
+        "current_version_status": "active",
+        "same_current_version_id": true,
+        "published_version_count": 1
+      }
+    },
+    {
+      "id": "S17",
+      "feature_ref": "F04/F08",
+      "client_key": "demo_client",
+      "questionnaire_patch_after_publication": {
+        "limitations_status": "declared",
+        "limitation_iris": [
+          "http://www.example.org/sports-club-ai#KneeInjury"
+        ]
+      },
+      "catalog_patch_after_publication": {
+        "catalog_version": "demo-synthetic-2-with-conflict",
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-short",
+        "known_contraindication_iris": [
+          "http://www.example.org/sports-club-ai#KneeInjury"
+        ]
+      },
+      "steps": [
+        "Publish option_short with the baseline fixture catalog",
+        "Load the modified synthetic catalog and complete the revised questionnaire",
+        "Revalidate the current plan version",
+        "GET current plan"
+      ],
+      "expected": {
+        "revalidation_http": 200,
+        "revalidation_result": "conflict",
+        "reason_code": "KNOWN_CONTRAINDICATION",
+        "current_version_status": "paused",
+        "execution_allowed": false,
+        "blocked_reason": "PLAN_PAUSED",
+        "published_version_count": 1
+      }
+    },
+    {
       "id": "S18",
       "feature_ref": "F01/F03",
       "client_key": "demo_client",
@@ -311,6 +444,25 @@
         "options_count": 0,
         "review_count": 1,
         "published_version_count": 0
+      }
+    },
+    {
+      "id": "S20",
+      "feature_ref": "F11",
+      "client_key": "demo_client",
+      "catalog": "synthetic_catalog",
+      "steps": [
+        "Create two separate new_plan requests with different idempotency keys while no plan exists",
+        "Confirm one option from each request concurrently"
+      ],
+      "expected": {
+        "confirm_status_codes_any_order": [
+          201,
+          409
+        ],
+        "losing_error_code": "PLAN_ALREADY_EXISTS",
+        "current_plans_count": 1,
+        "published_version_count": 1
       }
     }
   ]

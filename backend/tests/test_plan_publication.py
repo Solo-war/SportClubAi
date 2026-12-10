@@ -121,3 +121,39 @@ def test_catalog_changed_before_publication(signed_in, fixtures):
         assert response.json()["error"]["code"] == "STALE_OPTIONS"
     finally:
         replace_catalog(fixtures)
+
+
+def test_foreign_authenticated_client_gets_404(signed_in, fixtures):
+    import os
+    result = prepared(signed_in, fixtures)
+    username = "other-confirm-" + result["request_id"]
+    compose("exec", "-T", "-e", "DEMO_PASSWORD", "-e", f"DEMO_USERNAME={username}",
+            "clients", "python", "-m", "backend.clients.seed")
+    with httpx.Client(base_url=signed_in.base_url) as other:
+        assert other.post("/api/v1/auth/login", json={"username": username, "password": os.environ["DEMO_PASSWORD"]}).status_code == 200
+        assert confirm(other, result).status_code == 404
+        assert other.get(f"/api/v1/plans/requests/{result['request_id']}").status_code == 404
+
+
+def test_incomplete_profile_and_catalog_outage_do_not_publish(signed_in, fixtures):
+    from backend.tests.test_questionnaire import save
+
+    result = prepared(signed_in, fixtures)
+    compose("stop", "catalog")
+    try:
+        failure = confirm(signed_in, result)
+        assert failure.status_code == 503
+    finally:
+        compose("start", "catalog")
+    save(signed_in, {"limitations_status": "unknown"}, "draft")
+    assert confirm(signed_in, result).json()["error"]["code"] == "STALE_OPTIONS"
+
+
+def test_confirmation_rejects_missing_key_and_invalid_body(signed_in, fixtures):
+    result = prepared(signed_in, fixtures)
+    path = f"/api/v1/plans/requests/{result['request_id']}/confirm"
+    missing = signed_in.post(path, json={"option_id": result["options"][0]["option_id"]})
+    assert missing.status_code == 422
+    invalid = signed_in.post(path, json={"option_id": "invalid"}, headers={"Idempotency-Key": "x"})
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "INVALID_INPUT"

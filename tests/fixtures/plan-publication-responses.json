@@ -1,0 +1,64 @@
+{
+  "publication": {
+    "status": "published",
+    "plan_id": "00000000-0000-0000-0000-000000000010",
+    "plan_version_id": "00000000-0000-0000-0000-000000000011",
+    "version_status": "active"
+  },
+  "current": {
+    "current": {
+      "status": "published",
+      "plan_id": "00000000-0000-0000-0000-000000000010",
+      "plan_version_id": "00000000-0000-0000-0000-000000000011",
+      "version_status": "active",
+      "version_no": 1,
+      "execution_allowed": true,
+      "blocked_reason": null,
+      "reason_codes": [],
+      "sessions": [
+        {
+          "weekday": 2,
+          "estimated_total_minutes": 25,
+          "overhead_minutes": 3,
+          "positions": [
+            {
+              "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-short",
+              "display_name": "Учебная позиция A",
+              "slot_focus": "lower_body_strength",
+              "estimated_position_minutes": 22,
+              "prescription": {
+                "kind": "timed",
+                "sets": 1,
+                "duration_seconds": 1320,
+                "rest_seconds": 0
+              },
+              "item_id": "00000000-0000-0000-0000-000000000200"
+            }
+          ],
+          "session_id": "00000000-0000-0000-0000-000000000100"
+        },
+        {
+          "weekday": 5,
+          "estimated_total_minutes": 25,
+          "overhead_minutes": 3,
+          "positions": [
+            {
+              "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-short",
+              "display_name": "Учебная позиция A",
+              "slot_focus": "lower_body_strength",
+              "estimated_position_minutes": 22,
+              "prescription": {
+                "kind": "timed",
+                "sets": 1,
+                "duration_seconds": 1320,
+                "rest_seconds": 0
+              },
+              "item_id": "00000000-0000-0000-0000-000000000210"
+            }
+          ],
+          "session_id": "00000000-0000-0000-0000-000000000101"
+        }
+      ]
+    }
+  }
+}

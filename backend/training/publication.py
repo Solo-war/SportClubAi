@@ -96,11 +96,9 @@ def confirm_plan(
     key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)],
 ) -> PublicationResult:
     payload_hash = fingerprint({"request_id": request_id, "option_id": payload.option_id})
+    lock_client(db, actor)
     request, option, accepted = confirmation(db, actor, request_id, payload.option_id, key, payload_hash)
     if accepted:
-        db.rollback()
-        lock_client(db, actor)
-        _, _, accepted = confirmation(db, actor, request_id, payload.option_id, key, payload_hash)
         record_operation(db, actor, key, payload_hash, accepted.plan_version_id)
         db.commit()
         response.status_code = 200
@@ -110,18 +108,21 @@ def confirm_plan(
     versions = request.input_versions.copy()
     sessions = [PlanSession.model_validate(item) for item in option.snapshot]
     db.rollback()
+    validation_error = None
     try:
         inputs = load_validation_inputs(actor, sessions)
+        if inputs.versions.model_dump(mode="json") != versions:
+            raise ApiError(409, "STALE_OPTIONS", "Условия подбора изменились. Пересчитайте варианты")
+        validation = validate_saved_plan(inputs.context, sessions, inputs.catalog)
+        if validation.result != "passed":
+            raise ApiError(409, "OPTION_NOT_ELIGIBLE", "Вариант не прошёл итоговую проверку")
     except ApiError as error:
         if error.payload["error"]["code"] == "PROFILE_INCOMPLETE":
-            raise ApiError(409, "STALE_OPTIONS", "Анкета изменилась. Пересчитайте варианты") from error
-        raise
-    if inputs.versions.model_dump(mode="json") != versions:
-        raise ApiError(409, "STALE_OPTIONS", "Условия подбора изменились. Пересчитайте варианты")
-    validation = validate_saved_plan(inputs.context, sessions, inputs.catalog)
-    if validation.result != "passed":
-        raise ApiError(409, "OPTION_NOT_ELIGIBLE", "Вариант не прошёл итоговую проверку")
+            validation_error = ApiError(409, "STALE_OPTIONS", "Анкета изменилась. Пересчитайте варианты")
+        else:
+            validation_error = error
 
+    # A concurrent accepted choice takes precedence over a delayed external failure.
     lock_client(db, actor)
     request, option, accepted = confirmation(db, actor, request_id, payload.option_id, key, payload_hash)
     if accepted:
@@ -130,6 +131,8 @@ def confirm_plan(
         response.status_code = 200
         return accepted
     reject_existing_plan(db, actor)
+    if validation_error:
+        raise validation_error
     version = persist_version(db, actor, request, option, inputs, validation)
     record_operation(db, actor, key, payload_hash, version.id)
     result = published_result(db, version)
