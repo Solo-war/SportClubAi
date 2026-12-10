@@ -25,8 +25,8 @@ find "$volume_staging" -type f ! -name index.html -exec sh -eu -c '
     for file do
         relative=${file#"$stage"/}
         mkdir -p "$destination/$(dirname "$relative")"
-        mv -f "$file" "$destination/$relative"
+        mv -fT "$file" "$destination/$relative"
     done
 ' sh "$volume_staging" /frontend-dist {} +
 
-mv -f "$volume_staging/index.html" /frontend-dist/index.html
+mv -fT "$volume_staging/index.html" /frontend-dist/index.html

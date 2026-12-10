@@ -30,7 +30,14 @@ services:
       TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD:?Set TRAINING_DB_PASSWORD}
     volumes:
       - ./infra/postgres/init-training.sh:/init-training.sh:ro
-    command: sh /init-training.sh
+    command:
+      - sh
+      - -ec
+      - |
+        script=$$(mktemp)
+        trap 'rm -f "$$script"' EXIT
+        tr -d '\r' < /init-training.sh > "$$script"
+        sh "$$script"
     depends_on:
       db:
         condition: service_healthy
@@ -88,20 +95,31 @@ services:
         condition: service_healthy
       clients:
         condition: service_healthy
+  frontend-build:
+    build:
+      context: .
+      dockerfile: infra/frontend/Dockerfile
+    volumes:
+      - frontend_dist:/frontend-dist
   gateway:
     image: nginx:latest
     ports:
       - "127.0.0.1:${WEB_PORT:-5186}:80"
     volumes:
       - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
-      - type: bind
-        source: ./dist
+      - type: volume
+        source: frontend_dist
         target: /usr/share/nginx/html
         read_only: true
-        bind:
-          create_host_path: false
+        volume:
+          nocopy: true
     depends_on:
-      - clients
-      - training
+      clients:
+        condition: service_started
+      training:
+        condition: service_started
+      frontend-build:
+        condition: service_completed_successfully
 volumes:
   clients_data:
+  frontend_dist:

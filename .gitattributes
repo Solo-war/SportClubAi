@@ -1,0 +1,2 @@
+infra/postgres/init-training.sh text eol=lf
+infra/frontend/publish.sh text eol=lf
