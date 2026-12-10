@@ -2,6 +2,7 @@ import hmac
 import os
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 COOKIE = "sportclub_session"
@@ -29,6 +30,15 @@ def application():
     @app.exception_handler(ApiError)
     async def api_error(request, error):
         return JSONResponse(status_code=error.status, content=error.payload)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request, error):
+        fields = [
+            {"field": str(item["loc"][1] if len(item["loc"]) > 1 else item["loc"][0]),
+             "code": item["type"].upper()}
+            for item in error.errors()
+        ]
+        return await api_error(request, ApiError(422, "INVALID_INPUT", "Проверьте данные запроса", fields))
 
     @app.middleware("http")
     async def check_origin(request, call_next):

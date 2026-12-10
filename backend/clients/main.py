@@ -1,5 +1,7 @@
+from backend.clients.auth import router as auth_router
+from backend.clients.questionnaire import router as questionnaire_router
 from backend.common import application
-from backend.clients.auth import router
 
 app = application()
-app.include_router(router)
+app.include_router(auth_router)
+app.include_router(questionnaire_router)
