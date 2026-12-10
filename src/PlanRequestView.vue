@@ -12,6 +12,7 @@ const result = ref(null)
 const error = ref(null)
 const pending = ref(false)
 const selectedId = ref(null)
+const confirmationError = ref(null)
 let operation = 0
 
 const reasons = {
@@ -71,6 +72,28 @@ function generate() {
   })
 }
 
+async function confirmSelection() {
+  if (pending.value || !selectedId.value || !result.value) return
+  const optionId = selectedId.value
+  const requestId = result.value.request_id
+  confirmationError.value = null
+  return act(async (isCurrent) => {
+    const storage = `sportclubai.confirm:${requestId}:${optionId}`
+    const key = sessionStorage.getItem(storage) ?? crypto.randomUUID()
+    sessionStorage.setItem(storage, key)
+    try {
+      await api(`${endpoint}/${requestId}/confirm`, {
+        method: 'POST', headers: { 'Idempotency-Key': key }, body: { option_id: optionId },
+      })
+      sessionStorage.removeItem(storage)
+      if (isCurrent()) await router.push('/app/plans/current')
+    } catch (failure) {
+      if (isCurrent()) confirmationError.value = failure
+      throw failure
+    }
+  })
+}
+
 onBeforeUnmount(() => { operation += 1 })
 
 watch(() => route.params.requestId, (id) => {
@@ -78,6 +101,7 @@ watch(() => route.params.requestId, (id) => {
   result.value = null
   error.value = null
   selectedId.value = null
+  confirmationError.value = null
   pending.value = false
   if (id) void load()
 }, { immediate: true })
@@ -90,6 +114,11 @@ watch(() => route.params.requestId, (id) => {
     <div v-if="error" role="alert">
       <p>{{ error.message }}</p>
       <RouterLink v-if="error.code === 'PROFILE_INCOMPLETE'" to="/app/questionnaire">Открыть анкету</RouterLink>
+      <template v-else-if="confirmationError">
+        <RouterLink v-if="error.code === 'STALE_OPTIONS'" to="/app/plans/new">Пересчитать варианты</RouterLink>
+        <RouterLink v-else-if="['REQUEST_ALREADY_CONFIRMED', 'PLAN_ALREADY_EXISTS'].includes(error.code)" to="/app/plans/current">Открыть текущий план</RouterLink>
+        <button v-else type="button" :disabled="pending" @click="confirmSelection">Повторить подтверждение</button>
+      </template>
       <button v-else-if="error.status !== 404" type="button" @click="route.params.requestId ? load() : generate()">
         Повторить
       </button>
@@ -100,6 +129,7 @@ watch(() => route.params.requestId, (id) => {
     </button>
 
     <template v-if="result">
+      <p v-if="result.confirmation"><RouterLink to="/app/plans/current">План подтверждён. Открыть текущий план</RouterLink></p>
       <div v-if="result.options.length" class="result-grid">
         <article
           v-for="option in result.options"
@@ -124,7 +154,7 @@ watch(() => route.params.requestId, (id) => {
             </li>
           </ul>
           <div class="form-actions">
-            <button type="button" :aria-pressed="selectedId === option.option_id" @click="selectedId = option.option_id">
+            <button type="button" :disabled="pending || !!result.confirmation" :aria-pressed="selectedId === option.option_id" @click="selectedId = option.option_id">
               Выбрать
             </button>
             <span v-if="selectedId === option.option_id" role="status">Вариант выбран</span>
@@ -138,7 +168,10 @@ watch(() => route.params.requestId, (id) => {
       </div>
     </template>
 
-    <p v-if="route.params.requestId">
+    <p v-if="selectedId && !result?.confirmation">
+      <button type="button" :disabled="pending" @click="confirmSelection">Подтвердить план</button>
+    </p>
+    <p v-if="route.params.requestId && !result?.confirmation">
       <RouterLink to="/app/plans/new">{{ result?.review?.status === 'resolved' ? 'Пересчитать' : 'Новый подбор' }}</RouterLink>
     </p>
     <p><RouterLink to="/app/profile">Вернуться к профилю</RouterLink></p>

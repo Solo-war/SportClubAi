@@ -6,6 +6,7 @@ import { goals, levels, weekdays } from './profileLabels.js'
 
 const router = useRouter()
 const state = ref(null)
+const currentPlan = ref(null)
 const error = ref('')
 const pending = ref(false)
 const references = ref(null)
@@ -32,6 +33,7 @@ async function load() {
   error.value = ''
   try {
     state.value = await api(questionnairePath)
+    currentPlan.value = (await api('/plans/current')).current
     if (answers.value?.available_equipment_ids.length || answers.value?.limitation_iris.length) {
       void loadReferences()
     }
@@ -72,7 +74,8 @@ onMounted(load)
         <div>Ограничения: {{ names(answers.limitation_iris) || 'не заявлены' }}</div>
         <p v-if="state.status === 'draft'">Показан профиль по последней завершённой анкете. Сейчас открыт черновик.</p>
       </section>
-      <p v-if="state.status === 'completed'"><RouterLink to="/app/plans/new">Подобрать план</RouterLink></p>
+      <p v-if="state.status === 'completed' && !currentPlan"><RouterLink to="/app/plans/new">Подобрать план</RouterLink></p>
+      <p v-if="currentPlan"><RouterLink to="/app/plans/current">Мой план</RouterLink></p>
       <p><RouterLink to="/app/questionnaire">Редактировать анкету</RouterLink></p>
     </template>
     <p v-else-if="state"><RouterLink to="/app/questionnaire">Заполнить анкету</RouterLink></p>

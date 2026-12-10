@@ -4,6 +4,8 @@ export async function api(path, { method = 'GET', body, headers } = {}) {
     headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: 'no-store',
+  }).catch(() => {
+    throw new Error('Не удалось связаться с сервером. Проверьте соединение и повторите.')
   })
   const data = await response.json().catch(() => null)
   if (!response.ok || data === null) {

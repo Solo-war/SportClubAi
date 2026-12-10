@@ -6,6 +6,7 @@ const path = '/api/v1/plans/requests'
 
 test('повторяет подбор с тем же ключом и восстанавливает варианты', async ({ page }) => {
   const keys = []
+  await page.route('**/api/v1/plans/current', (route) => route.fulfill({ json: { current: null } }))
   await page.route('**/api/v1/clients/me/questionnaire', (route) => route.fulfill({
     json: { status: 'completed', profile: { training_level: 'beginner', explanation: 'По вашему опыту',
       answers: { goal_code: 'lower_body_strength', sessions_per_week: 2, available_weekdays: [2, 5],

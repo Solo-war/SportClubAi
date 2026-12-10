@@ -11,7 +11,11 @@ const error = ref('')
 
 async function openCabinet() {
   const state = await api(questionnairePath)
-  await router.replace(state.status === 'completed' ? '/app/profile' : '/app/questionnaire')
+  if (state.status !== 'completed') await router.replace('/app/questionnaire')
+  else {
+    const { current } = await api('/plans/current')
+    await router.replace(current ? '/app/plans/current' : '/app/profile')
+  }
 }
 
 onMounted(async () => {
