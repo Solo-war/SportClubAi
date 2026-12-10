@@ -1,0 +1,67 @@
+from uuid import UUID
+
+from backend.plan_contract import CatalogEvaluation, PlanContext, TemplateCatalog
+from backend.training.calculation import calculate_plan
+
+
+def inputs(fixtures, **patch):
+    context = PlanContext(
+        client_id=UUID(int=1), readiness="ready", context_version=UUID(int=2),
+        revision_id=UUID(int=3), profile_version=UUID(int=4), profile={"training_level": "beginner"},
+        answers=fixtures["clients"]["demo_client"]["answers"] | patch,
+    )
+    source = fixtures["synthetic_catalog"]
+    catalog = CatalogEvaluation(
+        catalog_version=source["catalog_version"], source=source["source"],
+        candidates=source["entries"], unknown_iris=[],
+    )
+    return context, TemplateCatalog.model_validate(fixtures["templates"]), catalog
+
+
+def test_s01_s02_rank_by_preference(fixtures):
+    for preferred, expected in ((25, [25, 35]), (35, [35, 25])):
+        result = calculate_plan(*inputs(fixtures, preferred_session_minutes=preferred))
+        assert result.status == "options_ready"
+        assert [option.sessions[0].estimated_total_minutes for option in result.options] == expected
+        assert all([session.weekday for session in option.sessions] == [2, 5] for option in result.options)
+    result = calculate_plan(*inputs(fixtures, preferred_session_minutes=None))
+    assert [option.template_key for option in result.options] == ["template_long", "template_short"]
+
+
+def test_s04_and_s19_diagnostics(fixtures):
+    result = calculate_plan(*inputs(fixtures, max_session_minutes=20, preferred_session_minutes=None))
+    assert result.status == "no_options"
+    assert result.reason_code == "SESSION_TIME_LIMIT_EXCEEDED"
+    result = calculate_plan(*inputs(fixtures, sessions_per_week=1))
+    assert result.status == "no_options"
+    assert result.reason_code == "NO_TEMPLATE_FOR_GOAL"
+    assert result.diagnostics[0].exercise_iri is None
+
+
+def test_hard_exclusion_precedes_missing_evidence(fixtures):
+    iri = "http://www.example.org/sports-club-ai#KneeInjury"
+    context, templates, catalog = inputs(fixtures, limitations_status="declared", limitation_iris=[iri])
+    catalog.candidates[0].known_contraindication_iris = [iri]
+    result = calculate_plan(context, templates, catalog)
+    assert result.status == "review_required"
+    assert any(d.code == "KNOWN_CONTRAINDICATION" and d.status == "excluded" for d in result.diagnostics)
+
+    context.answers.max_session_minutes = 20
+    result = calculate_plan(context, templates, catalog)
+    assert result.status == "no_options"
+    assert any(d.code == "SESSION_TIME_LIMIT_EXCEEDED" for d in result.diagnostics)
+
+
+def test_combination_limits_and_deduplication(fixtures):
+    context, templates, catalog = inputs(fixtures, max_session_minutes=60)
+    short = templates.entries[0]
+    slot = short.session_template.slots[0]
+    slot.exercise_pool_iris = [row.exercise_iri for row in catalog.candidates]
+    short.session_template.slots.append(slot.model_copy(deep=True))
+    duplicate = short.model_copy(deep=True, update={"template_key": "zzz_duplicate"})
+    templates.entries = [short, duplicate]
+    result = calculate_plan(context, templates, catalog)
+    assert [o.sessions[0].estimated_total_minutes for o in result.options] == [47, 56, 56]
+    assert all(o.template_key == "template_short" for o in result.options)
+    short.session_template.slots = []
+    assert calculate_plan(context, templates.model_copy(update={"entries": [short]}), catalog).status == "no_options"
