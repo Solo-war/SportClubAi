@@ -162,6 +162,55 @@
       "setup_override": "Initial questionnaire is missing. Use demo_client.answers as submitted answers, not as already persisted state."
     },
     {
+      "id": "S02",
+      "feature_ref": "F03/F06",
+      "client_key": "demo_client",
+      "catalog": "synthetic_catalog",
+      "questionnaire_patch": {
+        "preferred_session_minutes": 35
+      },
+      "steps": [
+        "Generate a new plan after finishing the updated questionnaire"
+      ],
+      "expected": {
+        "http": 201,
+        "status": "options_ready",
+        "ordered_option_keys": [
+          "option_long",
+          "option_short"
+        ],
+        "review_count": 0
+      }
+    },
+    {
+      "id": "S04",
+      "feature_ref": "F06/F07",
+      "client_key": "demo_client",
+      "catalog": "synthetic_catalog",
+      "questionnaire_patch": {
+        "max_session_minutes": 20,
+        "preferred_session_minutes": null
+      },
+      "steps": [
+        "Complete the valid revised questionnaire",
+        "Generate a new plan",
+        "Retry with the same logical inputs and a new idempotency key"
+      ],
+      "expected": {
+        "status": "no_options",
+        "options_count": 0,
+        "diagnostic_codes": [
+          "SESSION_TIME_LIMIT_EXCEEDED"
+        ],
+        "review_count": 1,
+        "published_version_count": 0,
+        "initial_http": 201,
+        "new_key_http": 201,
+        "request_ids_distinct": true,
+        "same_review_request_id": true
+      }
+    },
+    {
       "id": "S05",
       "feature_ref": "F02",
       "client_key": "demo_client",
@@ -204,6 +253,24 @@
       }
     },
     {
+      "id": "S07",
+      "feature_ref": "F08",
+      "client_key": "demo_client",
+      "dependency_fault": "catalog unavailable during generation",
+      "steps": [
+        "Attempt generation",
+        "Restore catalog and repeat with the same idempotency key"
+      ],
+      "expected": {
+        "initial_http": 503,
+        "error_code": "CATALOG_UNAVAILABLE",
+        "ui_state": "retryable_error",
+        "reviews_before_recovery": 0,
+        "replay_http_after_recovery": 201,
+        "status_after_recovery": "options_ready"
+      }
+    },
+    {
       "id": "S18",
       "feature_ref": "F01/F03",
       "client_key": "demo_client",
@@ -220,6 +287,30 @@
           }
         ],
         "reference_contains_limitation_iri": "http://www.example.org/sports-club-ai#KneeInjury"
+      }
+    },
+    {
+      "id": "S19",
+      "feature_ref": "F07",
+      "client_key": "demo_client",
+      "catalog": "synthetic_catalog",
+      "questionnaire_patch": {
+        "sessions_per_week": 1
+      },
+      "steps": [
+        "Use the supported goal and a valid frequency that is absent from the current test templates",
+        "Generate a plan via API directly"
+      ],
+      "expected": {
+        "completed_questionnaire_valid": true,
+        "http": 201,
+        "status": "no_options",
+        "diagnostic_codes": [
+          "NO_TEMPLATE_FOR_GOAL"
+        ],
+        "options_count": 0,
+        "review_count": 1,
+        "published_version_count": 0
       }
     }
   ]

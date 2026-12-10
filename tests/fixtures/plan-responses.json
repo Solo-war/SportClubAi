@@ -1,0 +1,171 @@
+{
+  "options_ready": {
+    "request_id": "00000000-0000-0000-0000-000000000003",
+    "mode": "new_plan",
+    "input_versions": {
+      "context_version": "00000000-0000-0000-0000-000000000001",
+      "profile_version": "00000000-0000-0000-0000-000000000002",
+      "catalog_version": "demo-synthetic-1",
+      "template_version": "demo-template-1",
+      "evaluation_policy_version": "plan-mvp-1"
+    },
+    "confirmation": null,
+    "status": "options_ready",
+    "options": [
+      {
+        "option_id": "00000000-0000-0000-0000-000000000004",
+        "template_key": "template_short",
+        "template_level": "beginner",
+        "explanation": {
+          "preferred_session_minutes": 25,
+          "total_preference_distance": 0,
+          "template_level_distance": 0
+        },
+        "sessions": [
+          {
+            "weekday": 2,
+            "estimated_total_minutes": 25,
+            "overhead_minutes": 3,
+            "positions": [
+              {
+                "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-short",
+                "display_name": "Учебная позиция A",
+                "slot_focus": "lower_body_strength",
+                "estimated_position_minutes": 22,
+                "prescription": {
+                  "kind": "timed",
+                  "sets": 1,
+                  "duration_seconds": 1320,
+                  "rest_seconds": 0
+                }
+              }
+            ]
+          },
+          {
+            "weekday": 5,
+            "estimated_total_minutes": 25,
+            "overhead_minutes": 3,
+            "positions": [
+              {
+                "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-short",
+                "display_name": "Учебная позиция A",
+                "slot_focus": "lower_body_strength",
+                "estimated_position_minutes": 22,
+                "prescription": {
+                  "kind": "timed",
+                  "sets": 1,
+                  "duration_seconds": 1320,
+                  "rest_seconds": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "option_id": "00000000-0000-0000-0000-000000000005",
+        "template_key": "template_long",
+        "template_level": "beginner",
+        "explanation": {
+          "preferred_session_minutes": 25,
+          "total_preference_distance": 20,
+          "template_level_distance": 0
+        },
+        "sessions": [
+          {
+            "weekday": 2,
+            "estimated_total_minutes": 35,
+            "overhead_minutes": 4,
+            "positions": [
+              {
+                "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-long",
+                "display_name": "Учебная позиция B",
+                "slot_focus": "lower_body_strength",
+                "estimated_position_minutes": 31,
+                "prescription": {
+                  "kind": "timed",
+                  "sets": 1,
+                  "duration_seconds": 1860,
+                  "rest_seconds": 0
+                }
+              }
+            ]
+          },
+          {
+            "weekday": 5,
+            "estimated_total_minutes": 35,
+            "overhead_minutes": 4,
+            "positions": [
+              {
+                "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-long",
+                "display_name": "Учебная позиция B",
+                "slot_focus": "lower_body_strength",
+                "estimated_position_minutes": 31,
+                "prescription": {
+                  "kind": "timed",
+                  "sets": 1,
+                  "duration_seconds": 1860,
+                  "rest_seconds": 0
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "review": null
+  },
+  "no_options": {
+    "request_id": "00000000-0000-0000-0000-000000000003",
+    "mode": "new_plan",
+    "input_versions": {
+      "context_version": "00000000-0000-0000-0000-000000000001",
+      "profile_version": "00000000-0000-0000-0000-000000000002",
+      "catalog_version": "demo-synthetic-1",
+      "template_version": "demo-template-1",
+      "evaluation_policy_version": "plan-mvp-1"
+    },
+    "confirmation": null,
+    "status": "no_options",
+    "options": [],
+    "diagnostics": [
+      {
+        "exercise_iri": null,
+        "status": "excluded",
+        "code": "SESSION_TIME_LIMIT_EXCEEDED"
+      }
+    ],
+    "review": {
+      "review_request_id": "00000000-0000-0000-0000-000000000006",
+      "status": "open",
+      "reason_code": "SESSION_TIME_LIMIT_EXCEEDED"
+    }
+  },
+  "review_required": {
+    "request_id": "00000000-0000-0000-0000-000000000003",
+    "mode": "new_plan",
+    "input_versions": {
+      "context_version": "00000000-0000-0000-0000-000000000001",
+      "profile_version": "00000000-0000-0000-0000-000000000002",
+      "catalog_version": "demo-synthetic-1",
+      "template_version": "demo-template-1",
+      "evaluation_policy_version": "plan-mvp-1"
+    },
+    "confirmation": null,
+    "status": "review_required",
+    "options": [],
+    "diagnostics": [
+      {
+        "exercise_iri": null,
+        "status": "needs_review",
+        "code": "LIMITATION_EVIDENCE_MISSING"
+      }
+    ],
+    "review": {
+      "review_request_id": "00000000-0000-0000-0000-000000000006",
+      "status": "open",
+      "reason_code": "LIMITATION_EVIDENCE_MISSING"
+    }
+  }
+}

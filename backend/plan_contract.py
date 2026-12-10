@@ -1,0 +1,195 @@
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field, model_validator
+
+Level = Literal["beginner", "intermediate", "experienced"]
+ResultStatus = Literal["options_ready", "no_options", "review_required"]
+Positive = Annotated[int, Field(gt=0)]
+NonNegative = Annotated[int, Field(ge=0)]
+Day = Annotated[int, Field(ge=1, le=7)]
+
+
+class PlanAnswers(BaseModel):
+    goal_code: str
+    sessions_per_week: Positive
+    available_weekdays: list[Day]
+    max_session_minutes: Positive
+    preferred_session_minutes: Positive | None = None
+    available_equipment_ids: list[str]
+    limitations_status: Literal["none_confirmed", "declared"]
+    limitation_iris: list[str]
+
+
+class TrainingProfile(BaseModel):
+    training_level: Level
+
+
+class PlanContext(BaseModel):
+    client_id: UUID
+    readiness: Literal["ready", "incomplete"]
+    context_version: UUID | None
+    revision_id: UUID | None
+    answers: PlanAnswers | None
+    profile_version: UUID | None
+    profile: TrainingProfile | None
+
+    @model_validator(mode="after")
+    def check_ready(self):
+        if self.readiness == "ready" and not all(
+            (self.context_version, self.revision_id, self.answers, self.profile_version, self.profile)
+        ):
+            raise ValueError("Ready context requires a complete versioned snapshot")
+        return self
+
+
+class TimedPrescription(BaseModel):
+    kind: Literal["timed"]
+    sets: Positive
+    duration_seconds: Positive
+    rest_seconds: NonNegative | None = None
+
+
+class RepeatedPrescription(BaseModel):
+    kind: Literal["reps"]
+    sets: Positive
+    reps: Positive
+    rest_seconds: NonNegative | None = None
+
+
+Prescription = Annotated[TimedPrescription | RepeatedPrescription, Field(discriminator="kind")]
+
+
+class Slot(BaseModel):
+    slot_focus: str
+    exercise_pool_iris: list[str]
+    prescription: Prescription
+
+
+class SessionTemplate(BaseModel):
+    overhead_minutes: NonNegative
+    slots: list[Slot]
+
+
+class PlanTemplate(BaseModel):
+    template_key: str
+    goal_code: str
+    template_level: Level
+    sessions_per_week: Positive
+    session_template: SessionTemplate
+
+
+class TemplateCatalog(BaseModel):
+    template_version: str
+    entries: list[PlanTemplate]
+
+
+class EvaluateCandidatesRequest(BaseModel):
+    exercise_iris: list[str]
+    limitation_iris: list[str]
+    context_version: UUID
+
+
+class Evidence(BaseModel):
+    state: Literal["missing", "confirmed_for_scope"]
+    profile_scope: Literal["none_confirmed"] | None = None
+    covered_limitation_iris: list[str] | None = None
+    context_version: UUID | None = None
+
+
+class Candidate(BaseModel):
+    exercise_iri: str
+    display_name: str | None = None
+    exercise_focus: str | None = None
+    estimated_position_minutes: Positive | None = None
+    required_equipment_ids: list[str] | None = None
+    known_contraindication_iris: list[str] | None = None
+    is_catalog_verified: bool | None = None
+    evidence: Evidence | None = None
+
+
+class CatalogEvaluation(BaseModel):
+    catalog_version: str
+    source: str
+    candidates: list[Candidate]
+    unknown_iris: list[str]
+
+
+class PlanPosition(BaseModel):
+    exercise_iri: str
+    display_name: str | None = None
+    slot_focus: str
+    estimated_position_minutes: Positive
+    prescription: Prescription
+
+
+class PlanSession(BaseModel):
+    weekday: Day
+    estimated_total_minutes: Positive
+    overhead_minutes: NonNegative
+    positions: list[PlanPosition] = Field(min_length=1)
+
+
+class Explanation(BaseModel):
+    preferred_session_minutes: Positive | None
+    total_preference_distance: NonNegative | None
+    template_level_distance: NonNegative
+
+
+class PlanOption(BaseModel):
+    template_key: str
+    template_level: Level
+    sessions: list[PlanSession] = Field(min_length=1)
+    explanation: Explanation
+
+
+class SavedOption(PlanOption):
+    option_id: UUID
+
+
+class Diagnostic(BaseModel):
+    exercise_iri: str | None
+    status: Literal["excluded", "needs_review"]
+    code: str
+    limitation_iri: str | None = None
+
+
+class Calculation(BaseModel):
+    status: ResultStatus
+    options: list[PlanOption]
+    diagnostics: list[Diagnostic]
+    reason_code: str | None
+
+
+class InputVersions(BaseModel):
+    context_version: UUID
+    profile_version: UUID
+    catalog_version: str
+    template_version: str
+    evaluation_policy_version: str
+
+
+class PublicReview(BaseModel):
+    review_request_id: UUID
+    status: Literal["open", "resolved"]
+    reason_code: str
+
+
+class PlanRequestResult(BaseModel):
+    request_id: UUID
+    mode: Literal["new_plan"]
+    status: ResultStatus
+    options: list[SavedOption] = Field(max_length=3)
+    diagnostics: list[Diagnostic]
+    review: PublicReview | None
+    input_versions: InputVersions
+    confirmation: None = None
+
+    @model_validator(mode="after")
+    def check_outcome(self):
+        if self.status == "options_ready":
+            if not self.options or self.review is not None:
+                raise ValueError("Ready result requires options and no review")
+        elif self.options or self.review is None:
+            raise ValueError("Empty result requires a review")
+        return self
