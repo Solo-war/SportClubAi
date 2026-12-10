@@ -62,6 +62,10 @@ def load_snapshot(path: Path) -> OntologySnapshot:
         if missing_properties:
             raise CatalogLoadError("Ontology lacks required properties: " + ", ".join(missing_properties))
 
+        limitation_individuals = {individual.iri: individual for individual in limitation_class.instances()}
+        if not limitation_individuals:
+            raise CatalogLoadError("Ontology has no limitation individuals")
+
         individuals = {individual.iri: individual for individual in exercise_class.instances()}
 
         exercises = {}
@@ -78,8 +82,11 @@ def load_snapshot(path: Path) -> OntologySnapshot:
                 raise CatalogLoadError(f"Exercise has invalid difficulty: {iri}")
             if verified is not None and not isinstance(verified, bool):
                 raise CatalogLoadError(f"Exercise has invalid catalog verification flag: {iri}")
-            conflicts = frozenset(item.iri for item in individual.contraindicatedFor)
-            if any(not item.startswith(namespace) for item in conflicts):
+            conflict_values = list(individual.contraindicatedFor)
+            if any(not hasattr(item, "iri") for item in conflict_values):
+                raise CatalogLoadError(f"Exercise has an unresolved contraindication IRI: {iri}")
+            conflicts = frozenset(item.iri for item in conflict_values)
+            if any(item not in limitation_individuals for item in conflicts):
                 raise CatalogLoadError(f"Exercise has an invalid contraindication IRI: {iri}")
             exercises[iri] = ExerciseFact(
                 exercise_iri=iri, focus=focus, duration_minutes=duration, difficulty=difficulty,
@@ -88,9 +95,7 @@ def load_snapshot(path: Path) -> OntologySnapshot:
         if not exercises:
             raise CatalogLoadError("Ontology has no exercise individuals")
 
-        limitations = {individual.iri: str(individual.name) for individual in limitation_class.instances()}
-        if not limitations:
-            raise CatalogLoadError("Ontology has no limitation individuals")
+        limitations = {iri: str(individual.name) for iri, individual in limitation_individuals.items()}
         return OntologySnapshot(
             ontology_version=sha256(raw).hexdigest(),
             exercise_by_iri=MappingProxyType(exercises),

@@ -34,3 +34,18 @@ def test_invalid_ontology_fails_closed(tmp_path, contents):
         path.write_bytes(contents)
     with pytest.raises(CatalogLoadError):
         load_snapshot(path)
+
+
+def test_undeclared_contraindication_target_fails_closed(tmp_path):
+    from backend.catalog.ontology import CatalogLoadError, load_snapshot
+
+    contents = OWL.read_bytes().replace(
+        b'<contraindicatedFor rdf:resource="http://www.example.org/sports-club-ai#KneeInjury"/>',
+        b'<contraindicatedFor rdf:resource="http://www.example.org/sports-club-ai#UnknownLimitation"/>',
+        1,
+    )
+    path = tmp_path / "unknown-limitation.owl"
+    path.write_bytes(contents)
+
+    with pytest.raises(CatalogLoadError, match="contraindication"):
+        load_snapshot(path)
