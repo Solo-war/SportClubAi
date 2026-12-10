@@ -24,13 +24,27 @@ services:
     environment:
       <<: *service-env
       DATABASE_URL: postgresql+psycopg://clients:${POSTGRES_PASSWORD}@db/clients_db
+      CATALOG_URL: http://catalog:8000
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
     command: sh -c 'alembic -c backend/clients/alembic.ini upgrade head && exec uvicorn backend.clients.main:app --host 0.0.0.0'
     depends_on:
       db:
         condition: service_healthy
+  catalog:
+    <<: *backend
+    command: uvicorn backend.catalog.main:app --host 0.0.0.0
+  training:
+    <<: *backend
+    environment:
+      <<: *service-env
+      CLIENTS_URL: http://clients:8000
+      CATALOG_URL: http://catalog:8000
+    command: uvicorn backend.training.main:app --host 0.0.0.0
+    depends_on:
+      - catalog
+      - clients
   gateway:
-    image: nginx:alpine
+    image: nginx:latest
     ports:
       - "127.0.0.1:${WEB_PORT:-5186}:80"
     volumes:
@@ -38,5 +52,6 @@ services:
       - ./dist:/usr/share/nginx/html:ro
     depends_on:
       - clients
+      - training
 volumes:
   clients_data:

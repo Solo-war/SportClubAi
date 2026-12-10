@@ -1,0 +1,226 @@
+{
+  "fixture_schema_version": 2,
+  "purpose": "Test-only fixtures for the questionnaire, plan selection and review slice",
+  "run_policy": {
+    "isolation": "Reset state between scenarios unless steps belong to the same scenario",
+    "identity_policy": "Resolve fixture keys to application UUIDs in the harness",
+    "time": "2026-12-09T12:00:00Z",
+    "profile_rule_version": "profile-mvp-1",
+    "evaluation_policy_version": "plan-mvp-1",
+    "real_club_usage": false,
+    "api_contract": "PLAN_MVP_API_AND_DATA.md",
+    "archive_context": "owl-2.2 with consolidated first-slice draft contract"
+  },
+  "clients": {
+    "demo_client": {
+      "role": "client",
+      "current_plan": null,
+      "questionnaire_state": "completed",
+      "context_version": "ctx-demo-1",
+      "profile_version": "profile-demo-1",
+      "expected_training_level": "beginner",
+      "answers": {
+        "goal_code": "lower_body_strength",
+        "experience_level": "beginner",
+        "sessions_per_week": 2,
+        "available_weekdays": [
+          2,
+          5
+        ],
+        "max_session_minutes": 35,
+        "preferred_session_minutes": 25,
+        "available_equipment_ids": [],
+        "limitations_status": "none_confirmed",
+        "limitation_iris": []
+      }
+    }
+  },
+  "synthetic_catalog": {
+    "catalog_version": "demo-synthetic-1",
+    "source": "Synthetic test adapter data. These IRIs are not individuals in the canonical OWL file.",
+    "entries": [
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-short",
+        "display_name": "Учебная позиция A",
+        "exercise_focus": "lower_body_strength",
+        "estimated_position_minutes": 22,
+        "required_equipment_ids": [],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
+      },
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-long",
+        "display_name": "Учебная позиция B",
+        "exercise_focus": "lower_body_strength",
+        "estimated_position_minutes": 31,
+        "required_equipment_ids": [],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
+      }
+    ],
+    "form_references": {
+      "equipment_ids": [],
+      "limitation_iris": [
+        "http://www.example.org/sports-club-ai#KneeInjury"
+      ]
+    }
+  },
+  "templates": {
+    "template_version": "demo-template-1",
+    "entries": [
+      {
+        "template_key": "template_short",
+        "expected_option_key": "option_short",
+        "goal_code": "lower_body_strength",
+        "template_level": "beginner",
+        "sessions_per_week": 2,
+        "session_template": {
+          "overhead_minutes": 3,
+          "slots": [
+            {
+              "slot_focus": "lower_body_strength",
+              "exercise_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:lower-short"
+              ],
+              "prescription": {
+                "kind": "timed",
+                "sets": 1,
+                "duration_seconds": 1320,
+                "rest_seconds": 0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "template_key": "template_long",
+        "expected_option_key": "option_long",
+        "goal_code": "lower_body_strength",
+        "template_level": "beginner",
+        "sessions_per_week": 2,
+        "session_template": {
+          "overhead_minutes": 4,
+          "slots": [
+            {
+              "slot_focus": "lower_body_strength",
+              "exercise_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:lower-long"
+              ],
+              "prescription": {
+                "kind": "timed",
+                "sets": 1,
+                "duration_seconds": 1860,
+                "rest_seconds": 0
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "S01",
+      "feature_ref": "F01/F03",
+      "client_key": "demo_client",
+      "catalog": "synthetic_catalog",
+      "steps": [
+        "Complete the seeded questionnaire",
+        "Generate a new plan",
+        "Read the ordered options"
+      ],
+      "expected": {
+        "questionnaire_status": "completed",
+        "training_level": "beginner",
+        "http": 201,
+        "status": "options_ready",
+        "ordered_option_keys": [
+          "option_short",
+          "option_long"
+        ],
+        "session_days": [
+          2,
+          5
+        ],
+        "minutes_per_session_by_option": {
+          "option_short": 25,
+          "option_long": 35
+        },
+        "review_count": 0,
+        "published_version_count": 0
+      },
+      "setup_override": "Initial questionnaire is missing. Use demo_client.answers as submitted answers, not as already persisted state."
+    },
+    {
+      "id": "S05",
+      "feature_ref": "F02",
+      "client_key": "demo_client",
+      "questionnaire_patch": {
+        "limitations_status": "declared",
+        "limitation_iris": []
+      },
+      "steps": [
+        "Attempt to save the questionnaire as complete"
+      ],
+      "expected": {
+        "http": 422,
+        "error_code": "INVALID_INPUT",
+        "field": "limitation_iris",
+        "field_code": "REQUIRED_FOR_DECLARED",
+        "new_completed_revisions": 0,
+        "review_count": 0
+      }
+    },
+    {
+      "id": "S06",
+      "feature_ref": "F02/F09",
+      "client_key": "demo_client",
+      "questionnaire_patch": {
+        "limitations_status": "unknown"
+      },
+      "steps": [
+        "Save a draft over a previously completed questionnaire",
+        "Attempt a new plan request"
+      ],
+      "expected": {
+        "draft_saved": true,
+        "previous_profile_preserved": true,
+        "context_version_changed": true,
+        "http": 409,
+        "error_code": "PROFILE_INCOMPLETE",
+        "ui_state": "profile_incomplete",
+        "review_count": 0,
+        "published_version_count": 0
+      }
+    },
+    {
+      "id": "S18",
+      "feature_ref": "F01/F03",
+      "client_key": "demo_client",
+      "catalog": "synthetic_catalog",
+      "steps": [
+        "GET form options with templates and the fixture catalogue references available"
+      ],
+      "expected": {
+        "http": 200,
+        "supported_goal_frequency_pairs": [
+          {
+            "goal_code": "lower_body_strength",
+            "sessions_per_week": 2
+          }
+        ],
+        "reference_contains_limitation_iri": "http://www.example.org/sports-club-ai#KneeInjury"
+      }
+    }
+  ]
+}
