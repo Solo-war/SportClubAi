@@ -1,0 +1,734 @@
+{
+  "fixture_schema_version": 2,
+  "purpose": "Test-only fixtures for the questionnaire, plan selection and review slice",
+  "run_policy": {
+    "isolation": "Reset state between scenarios unless steps belong to the same scenario",
+    "identity_policy": "Resolve fixture keys to application UUIDs in the harness",
+    "time": "2026-12-09T12:00:00Z",
+    "profile_rule_version": "profile-mvp-1",
+    "evaluation_policy_version": "plan-mvp-1",
+    "real_club_usage": false,
+    "api_contract": "PLAN_MVP_API_AND_DATA.md",
+    "archive_context": "owl-2.2 with consolidated first-slice draft contract"
+  },
+  "clients": {
+    "demo_client": {
+      "role": "client",
+      "current_plan": null,
+      "questionnaire_state": "completed",
+      "context_version": "ctx-demo-1",
+      "profile_version": "profile-demo-1",
+      "expected_training_level": "beginner",
+      "answers": {
+        "goal_code": "lower_body_strength",
+        "experience_level": "beginner",
+        "sessions_per_week": 2,
+        "available_weekdays": [
+          2,
+          5
+        ],
+        "max_session_minutes": 35,
+        "preferred_session_minutes": 25,
+        "available_equipment_ids": [],
+        "limitations_status": "none_confirmed",
+        "limitation_iris": []
+      }
+    },
+    "another_client": {
+      "role": "client"
+    },
+    "reviewer": {
+      "role": "staff",
+      "authorized_client_keys": [
+        "demo_client",
+        "petrov_demo"
+      ]
+    }
+  },
+  "synthetic_catalog": {
+    "catalog_version": "demo-synthetic-1",
+    "source": "Synthetic test adapter data. These IRIs are not individuals in the canonical OWL file.",
+    "entries": [
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-short",
+        "display_name": "Учебная позиция A",
+        "exercise_focus": "lower_body_strength",
+        "estimated_position_minutes": 22,
+        "required_equipment_ids": [],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
+      },
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-long",
+        "display_name": "Учебная позиция B",
+        "exercise_focus": "lower_body_strength",
+        "estimated_position_minutes": 31,
+        "required_equipment_ids": [],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
+      }
+    ],
+    "form_references": {
+      "equipment_ids": [],
+      "limitation_iris": [
+        "http://www.example.org/sports-club-ai#KneeInjury"
+      ]
+    }
+  },
+  "templates": {
+    "template_version": "demo-template-1",
+    "entries": [
+      {
+        "template_key": "template_short",
+        "expected_option_key": "option_short",
+        "goal_code": "lower_body_strength",
+        "template_level": "beginner",
+        "sessions_per_week": 2,
+        "session_template": {
+          "overhead_minutes": 3,
+          "slots": [
+            {
+              "slot_focus": "lower_body_strength",
+              "exercise_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:lower-short"
+              ],
+              "prescription": {
+                "kind": "timed",
+                "sets": 1,
+                "duration_seconds": 1320,
+                "rest_seconds": 0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "template_key": "template_long",
+        "expected_option_key": "option_long",
+        "goal_code": "lower_body_strength",
+        "template_level": "beginner",
+        "sessions_per_week": 2,
+        "session_template": {
+          "overhead_minutes": 4,
+          "slots": [
+            {
+              "slot_focus": "lower_body_strength",
+              "exercise_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:lower-long"
+              ],
+              "prescription": {
+                "kind": "timed",
+                "sets": 1,
+                "duration_seconds": 1860,
+                "rest_seconds": 0
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "owl_cases": {
+    "petrov": {
+      "client_key": "petrov_demo",
+      "ontology_file": "sports_club_ai_v2_2.owl",
+      "ontology_iri": "http://www.example.org/sports-club-ai",
+      "client_iri": "http://www.example.org/sports-club-ai#Petrov",
+      "plan_iri": "http://www.example.org/sports-club-ai#plan_petrov",
+      "original_exercise_iri": "http://www.example.org/sports-club-ai#squats",
+      "limitation_iri": "http://www.example.org/sports-club-ai#KneeInjury",
+      "expected_strategy_iri": "http://www.example.org/sports-club-ai#Strat_SafeExerciseSwap",
+      "expected_reasoner": {
+        "hasContraindicatedExercise": [
+          "http://www.example.org/sports-club-ai#squats"
+        ],
+        "recommendedStrategy": [
+          "http://www.example.org/sports-club-ai#Strat_SafeExerciseSwap"
+        ],
+        "needs_load_adjustment": false,
+        "needs_retention_intervention": false,
+        "plan_status_iri": "http://www.example.org/sports-club-ai#Paused"
+      },
+      "application_seed": {
+        "source": "The original exercise, limitation and paused status are from OWL. Schedule and evidence coverage are test overlays.",
+        "context_version": "ctx-petrov-1",
+        "profile_version": "profile-petrov-1",
+        "catalog_version": "owl-2.2-petrov-fixture-1",
+        "template_version": "demo-template-1",
+        "answers": {
+          "goal_code": "lower_body_strength",
+          "experience_level": "beginner",
+          "sessions_per_week": 1,
+          "available_weekdays": [
+            1
+          ],
+          "max_session_minutes": 35,
+          "preferred_session_minutes": null,
+          "available_equipment_ids": [],
+          "limitations_status": "declared",
+          "limitation_iris": [
+            "http://www.example.org/sports-club-ai#KneeInjury"
+          ]
+        },
+        "seed_plan_version_key": "petrov_version_1",
+        "seed_source_option_key": "petrov_import_option_1",
+        "seed_version_status": "paused",
+        "seed_item_key": "petrov_squats_item",
+        "session": {
+          "weekday": 1,
+          "overhead_minutes": 0,
+          "estimated_total_minutes": 12
+        },
+        "candidate_overlay": [
+          {
+            "exercise_iri": "http://www.example.org/sports-club-ai#squats",
+            "required_equipment_ids": [],
+            "evidence": {
+              "state": "missing",
+              "covered_limitation_iris": []
+            },
+            "expected_status": "excluded",
+            "expected_code": "KNOWN_CONTRAINDICATION"
+          },
+          {
+            "exercise_iri": "http://www.example.org/sports-club-ai#glute_bridge",
+            "required_equipment_ids": [],
+            "evidence": {
+              "state": "missing",
+              "covered_limitation_iris": []
+            },
+            "expected_status": "needs_review",
+            "expected_code": "LIMITATION_EVIDENCE_MISSING"
+          }
+        ],
+        "seed_prescription": {
+          "kind": "timed",
+          "sets": 1,
+          "duration_seconds": 720,
+          "rest_seconds": 0
+        }
+      },
+      "test_variants": {
+        "confirmed_for_exact_fixture_context": {
+          "catalog_version": "owl-2.2-petrov-fixture-confirmed-1",
+          "candidate": {
+            "exercise_iri": "urn:ai-trainer:fixture:exercise:petrov-replacement-test",
+            "display_name": "Синтетическая позиция для проверки API",
+            "exercise_focus": "lower_body_strength",
+            "estimated_position_minutes": 10,
+            "required_equipment_ids": [],
+            "known_contraindication_iris": [],
+            "is_catalog_verified": true,
+            "evidence": {
+              "state": "confirmed_for_scope",
+              "context_version": "ctx-petrov-1",
+              "covered_limitation_iris": [
+                "http://www.example.org/sports-club-ai#KneeInjury"
+              ]
+            },
+            "prescription": {
+              "kind": "timed",
+              "sets": 1,
+              "duration_seconds": 600,
+              "rest_seconds": 0
+            }
+          }
+        },
+        "second_conflicting_slot": {
+          "test_catalog_variant": "confirmed_for_exact_fixture_context",
+          "additional_item_key": "petrov_second_squats_item",
+          "additional_exercise_iri": "http://www.example.org/sports-club-ai#squats",
+          "additional_item_position_no": 2,
+          "updated_baseline_estimated_total_minutes": 24
+        },
+        "staff_review_required": {
+          "catalog_version": "owl-2.2-petrov-fixture-manual-review-1",
+          "candidate": {
+            "exercise_iri": "urn:ai-trainer:fixture:exercise:petrov-replacement-test",
+            "display_name": "Синтетическая позиция для проверки API",
+            "exercise_focus": "lower_body_strength",
+            "estimated_position_minutes": 10,
+            "required_equipment_ids": [],
+            "known_contraindication_iris": [],
+            "is_catalog_verified": true,
+            "evidence": {
+              "state": "missing",
+              "covered_limitation_iris": []
+            },
+            "prescription": {
+              "kind": "timed",
+              "sets": 1,
+              "duration_seconds": 600,
+              "rest_seconds": 0
+            }
+          }
+        }
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "id": "S01",
+      "feature_ref": "F01/F03",
+      "client_key": "demo_client",
+      "catalog": "synthetic_catalog",
+      "steps": [
+        "Complete the seeded questionnaire",
+        "Generate a new plan",
+        "Read the ordered options"
+      ],
+      "expected": {
+        "questionnaire_status": "completed",
+        "training_level": "beginner",
+        "http": 201,
+        "status": "options_ready",
+        "ordered_option_keys": [
+          "option_short",
+          "option_long"
+        ],
+        "session_days": [
+          2,
+          5
+        ],
+        "minutes_per_session_by_option": {
+          "option_short": 25,
+          "option_long": 35
+        },
+        "review_count": 0,
+        "published_version_count": 0
+      },
+      "setup_override": "Initial questionnaire is missing. Use demo_client.answers as submitted answers, not as already persisted state."
+    },
+    {
+      "id": "S02",
+      "feature_ref": "F03/F06",
+      "client_key": "demo_client",
+      "catalog": "synthetic_catalog",
+      "questionnaire_patch": {
+        "preferred_session_minutes": 35
+      },
+      "steps": [
+        "Generate a new plan after finishing the updated questionnaire"
+      ],
+      "expected": {
+        "http": 201,
+        "status": "options_ready",
+        "ordered_option_keys": [
+          "option_long",
+          "option_short"
+        ],
+        "review_count": 0
+      }
+    },
+    {
+      "id": "S03",
+      "feature_ref": "F04/F05/F07",
+      "client_key": "petrov_demo",
+      "catalog": "owl_cases.petrov.application_seed.candidate_overlay with canonical OWL facts",
+      "input": {
+        "mode": "replace_item",
+        "base_plan_version_key": "petrov_version_1",
+        "item_key": "petrov_squats_item"
+      },
+      "steps": [
+        "Generate a replacement from the paused plan",
+        "Repeat the request with the same idempotency key and payload"
+      ],
+      "expected": {
+        "initial_http": 201,
+        "replay_http": 200,
+        "status": "review_required",
+        "options_count": 0,
+        "diagnostic_codes": [
+          "KNOWN_CONTRAINDICATION",
+          "LIMITATION_EVIDENCE_MISSING"
+        ],
+        "review_count": 1,
+        "new_published_versions": 0,
+        "current_version_status": "paused"
+      }
+    },
+    {
+      "id": "S04",
+      "feature_ref": "F06/F07",
+      "client_key": "demo_client",
+      "catalog": "synthetic_catalog",
+      "questionnaire_patch": {
+        "max_session_minutes": 20,
+        "preferred_session_minutes": null
+      },
+      "steps": [
+        "Complete the valid revised questionnaire",
+        "Generate a new plan",
+        "Retry with the same logical inputs and a new idempotency key"
+      ],
+      "expected": {
+        "status": "no_options",
+        "options_count": 0,
+        "diagnostic_codes": [
+          "SESSION_TIME_LIMIT_EXCEEDED"
+        ],
+        "review_count": 1,
+        "published_version_count": 0,
+        "initial_http": 201,
+        "new_key_http": 201,
+        "request_ids_distinct": true,
+        "same_review_request_id": true
+      }
+    },
+    {
+      "id": "S05",
+      "feature_ref": "F02",
+      "client_key": "demo_client",
+      "questionnaire_patch": {
+        "limitations_status": "declared",
+        "limitation_iris": []
+      },
+      "steps": [
+        "Attempt to save the questionnaire as complete"
+      ],
+      "expected": {
+        "http": 422,
+        "error_code": "INVALID_INPUT",
+        "field": "limitation_iris",
+        "field_code": "REQUIRED_FOR_DECLARED",
+        "new_completed_revisions": 0,
+        "review_count": 0
+      }
+    },
+    {
+      "id": "S06",
+      "feature_ref": "F02/F09",
+      "client_key": "demo_client",
+      "questionnaire_patch": {
+        "limitations_status": "unknown"
+      },
+      "steps": [
+        "Save a draft over a previously completed questionnaire",
+        "Attempt a new plan request"
+      ],
+      "expected": {
+        "draft_saved": true,
+        "previous_profile_preserved": true,
+        "context_version_changed": true,
+        "http": 409,
+        "error_code": "PROFILE_INCOMPLETE",
+        "ui_state": "profile_incomplete",
+        "review_count": 0,
+        "published_version_count": 0
+      }
+    },
+    {
+      "id": "S07",
+      "feature_ref": "F08",
+      "client_key": "demo_client",
+      "dependency_fault": "catalog unavailable during generation",
+      "steps": [
+        "Attempt generation",
+        "Restore catalog and repeat with the same idempotency key"
+      ],
+      "expected": {
+        "initial_http": 503,
+        "error_code": "CATALOG_UNAVAILABLE",
+        "ui_state": "retryable_error",
+        "reviews_before_recovery": 0,
+        "replay_http_after_recovery": 201,
+        "status_after_recovery": "options_ready"
+      }
+    },
+    {
+      "id": "S08",
+      "feature_ref": "F09",
+      "client_key": "demo_client",
+      "steps": [
+        "Generate two options",
+        "Complete a different profile revision using questionnaire_patch_after_generation",
+        "Confirm option_short from the old request"
+      ],
+      "expected": {
+        "http": 409,
+        "error_code": "STALE_OPTIONS",
+        "ui_state": "stale",
+        "published_version_count": 0
+      },
+      "questionnaire_patch_after_generation": {
+        "preferred_session_minutes": 30
+      }
+    },
+    {
+      "id": "S09",
+      "feature_ref": "F11",
+      "client_key": "demo_client",
+      "steps": [
+        "Generate two options",
+        "Confirm option_short",
+        "Repeat the same confirmation",
+        "Try confirming option_long from the same request"
+      ],
+      "expected": {
+        "first_confirm_http": 201,
+        "status": "published",
+        "version_status": "active",
+        "replay_http": 200,
+        "replay_returns_same_plan_id_and_version_id": true,
+        "other_option_http": 409,
+        "other_option_error_code": "REQUEST_ALREADY_CONFIRMED",
+        "published_version_count": 1
+      },
+      "other_option_confirmation_idempotency_key": "different key from first confirmation"
+    },
+    {
+      "id": "S10",
+      "feature_ref": "F10",
+      "client_key": "petrov_demo",
+      "steps": [
+        "Generate the replacement and obtain the review request",
+        "Resolve the request as reviewer with outcome changes_required"
+      ],
+      "expected": {
+        "http": 200,
+        "review_status": "resolved",
+        "outcome": "changes_required",
+        "review_decision_count": 1,
+        "new_published_versions": 0
+      }
+    },
+    {
+      "id": "S11",
+      "feature_ref": "F12",
+      "client_key": "demo_client",
+      "steps": [
+        "Generate options as demo_client",
+        "Read the resulting request as another_client",
+        "Try publishing its option as another_client"
+      ],
+      "expected": {
+        "cross_client_get_http": 404,
+        "cross_client_confirm_http": 404,
+        "foreign_data_exposed": false,
+        "published_version_count": 0
+      }
+    },
+    {
+      "id": "S12",
+      "feature_ref": "F13",
+      "client_key": "petrov_demo",
+      "test_variation": "owl_cases.petrov.test_variants.second_conflicting_slot",
+      "steps": [
+        "Attempt to build the replacement option for the selected slot only",
+        "Try to confirm an injected non-eligible option only in a server-side publication-guard test"
+      ],
+      "expected": {
+        "generated_eligible_options": 0,
+        "known_conflict_in_unchanged_slot": true,
+        "confirm_guard_http": 409,
+        "confirm_guard_code": "OPTION_NOT_ELIGIBLE",
+        "new_published_versions": 0
+      }
+    },
+    {
+      "id": "S13",
+      "feature_ref": "F04/F10/F11",
+      "client_key": "petrov_demo",
+      "test_variation": "owl_cases.petrov.test_variants.confirmed_for_exact_fixture_context",
+      "steps": [
+        "Generate a replacement with the synthetic confirmed candidate",
+        "Confirm it as the client",
+        "Read the current version and history"
+      ],
+      "expected": {
+        "generation_http": 201,
+        "generation_status": "options_ready",
+        "eligible_options_count": 1,
+        "confirm_http": 201,
+        "status": "published",
+        "previous_version_status": "superseded",
+        "current_version_status": "active",
+        "same_plan_id": true,
+        "new_version_id": true,
+        "new_published_versions": 1
+      }
+    },
+    {
+      "id": "S14",
+      "feature_ref": "F11",
+      "client_key": "demo_client",
+      "steps": [
+        "Generate two options",
+        "Confirm the two different options concurrently using separate idempotency keys and transactions"
+      ],
+      "expected": {
+        "confirm_status_codes_any_order": [
+          201,
+          409
+        ],
+        "losing_error_code": "REQUEST_ALREADY_CONFIRMED",
+        "published_version_count": 1,
+        "current_plans_count": 1
+      }
+    },
+    {
+      "id": "S15",
+      "feature_ref": "F05/F10/F11",
+      "client_key": "petrov_demo",
+      "test_variation": "owl_cases.petrov.test_variants.staff_review_required",
+      "steps": [
+        "Generate a replacement and capture the review request and its revision",
+        "Resolve as reviewer with outcome candidate_evidence_confirmed for the exact synthetic candidate and the listed limitation IRI",
+        "Replay the original generation key",
+        "Generate again with a new key and the same valid context"
+      ],
+      "review_decision": {
+        "outcome": "candidate_evidence_confirmed",
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:petrov-replacement-test",
+        "covered_limitation_iris": [
+          "http://www.example.org/sports-club-ai#KneeInjury"
+        ],
+        "note": "Explicit test-only evidence for the synthetic candidate and exact fixture context"
+      },
+      "expected": {
+        "first_generation_http": 201,
+        "first_generation_status": "review_required",
+        "resolve_http": 200,
+        "review_status": "resolved",
+        "original_key_replay_http": 200,
+        "original_key_replay_status": "review_required",
+        "new_key_http": 201,
+        "new_key_status": "options_ready",
+        "eligible_options_count": 1,
+        "review_count": 1,
+        "new_published_versions": 0
+      }
+    },
+    {
+      "id": "S16",
+      "feature_ref": "F08/F09",
+      "client_key": "demo_client",
+      "questionnaire_patch_after_publication": {
+        "preferred_session_minutes": 30
+      },
+      "steps": [
+        "Publish option_short",
+        "Complete the changed questionnaire",
+        "GET current plan",
+        "Revalidate the same current plan version",
+        "GET current plan again"
+      ],
+      "expected": {
+        "first_get_execution_allowed": false,
+        "first_get_blocked_reason": "REVALIDATION_REQUIRED",
+        "revalidation_http": 200,
+        "revalidation_result": "passed",
+        "second_get_execution_allowed": true,
+        "current_version_status": "active",
+        "same_current_version_id": true,
+        "published_version_count": 1
+      }
+    },
+    {
+      "id": "S17",
+      "feature_ref": "F04/F08",
+      "client_key": "demo_client",
+      "questionnaire_patch_after_publication": {
+        "limitations_status": "declared",
+        "limitation_iris": [
+          "http://www.example.org/sports-club-ai#KneeInjury"
+        ]
+      },
+      "catalog_patch_after_publication": {
+        "catalog_version": "demo-synthetic-2-with-conflict",
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-short",
+        "known_contraindication_iris": [
+          "http://www.example.org/sports-club-ai#KneeInjury"
+        ]
+      },
+      "steps": [
+        "Publish option_short with the baseline fixture catalog",
+        "Load the modified synthetic catalog and complete the revised questionnaire",
+        "Revalidate the current plan version",
+        "GET current plan"
+      ],
+      "expected": {
+        "revalidation_http": 200,
+        "revalidation_result": "conflict",
+        "reason_code": "KNOWN_CONTRAINDICATION",
+        "current_version_status": "paused",
+        "execution_allowed": false,
+        "blocked_reason": "PLAN_PAUSED",
+        "published_version_count": 1
+      }
+    },
+    {
+      "id": "S18",
+      "feature_ref": "F01/F03",
+      "client_key": "demo_client",
+      "catalog": "synthetic_catalog",
+      "steps": [
+        "GET form options with templates and the fixture catalogue references available"
+      ],
+      "expected": {
+        "http": 200,
+        "supported_goal_frequency_pairs": [
+          {
+            "goal_code": "lower_body_strength",
+            "sessions_per_week": 2
+          }
+        ],
+        "reference_contains_limitation_iri": "http://www.example.org/sports-club-ai#KneeInjury"
+      }
+    },
+    {
+      "id": "S19",
+      "feature_ref": "F07",
+      "client_key": "demo_client",
+      "catalog": "synthetic_catalog",
+      "questionnaire_patch": {
+        "sessions_per_week": 1
+      },
+      "steps": [
+        "Use the supported goal and a valid frequency that is absent from the current test templates",
+        "Generate a plan via API directly"
+      ],
+      "expected": {
+        "completed_questionnaire_valid": true,
+        "http": 201,
+        "status": "no_options",
+        "diagnostic_codes": [
+          "NO_TEMPLATE_FOR_GOAL"
+        ],
+        "options_count": 0,
+        "review_count": 1,
+        "published_version_count": 0
+      }
+    },
+    {
+      "id": "S20",
+      "feature_ref": "F11",
+      "client_key": "demo_client",
+      "catalog": "synthetic_catalog",
+      "steps": [
+        "Create two separate new_plan requests with different idempotency keys while no plan exists",
+        "Confirm one option from each request concurrently"
+      ],
+      "expected": {
+        "confirm_status_codes_any_order": [
+          201,
+          409
+        ],
+        "losing_error_code": "PLAN_ALREADY_EXISTS",
+        "current_plans_count": 1,
+        "published_version_count": 1
+      }
+    }
+  ]
+}

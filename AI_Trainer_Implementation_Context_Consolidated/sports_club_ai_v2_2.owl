@@ -1,0 +1,1773 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://www.example.org/sports-club-ai#"
+     xml:base="http://www.example.org/sports-club-ai"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:swrl="http://www.w3.org/2003/11/swrl#"
+     xmlns:swrlb="http://www.w3.org/2003/11/swrlb#">
+    <owl:Ontology rdf:about="http://www.example.org/sports-club-ai">
+        <rdfs:comment xml:lang="ru">Учебная онтология со статическими примерами. Расчёт времени с последнего визита, выбор актуальной записи, ранжирование, отправка сообщений и публикация плана выполняются приложением.</rdfs:comment>
+        <rdfs:label xml:lang="ru">Онтология интеллектуальной системы «AI-тренер спортивного клуба» (версия 2.2)</rdfs:label>
+    </owl:Ontology>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#belongsToPlan -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#belongsToPlan">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#ProgressRecord"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#ClientPlan"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#contains -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#contains">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AsymmetricProperty"/>
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#ClientPlan"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#PlanItem"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#contraindicatedFor -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#contraindicatedFor">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#PlanItem"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#MedicalLimitation"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#generatedBy -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#generatedBy">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#WorkoutPlan"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#AITrainer"/>
+        <rdfs:comment xml:lang="ru">Автор конкретного плана. Назначение тренера клиенту задаётся отдельно через hasTrainer.</rdfs:comment>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#hasActivityEvent -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#hasActivityEvent">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#ActivityEvent"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#hasBehavioralProfile -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#hasBehavioralProfile">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#BehavioralProfile"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#hasContraindicatedExercise -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#hasContraindicatedExercise">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#Exercise"/>
+        <rdfs:comment xml:lang="ru">Правило SWRL выводит связь для клиента и упражнения, когда упражнение входит в один из назначенных клиенту планов и имеет противопоказание, совпадающее с зарегистрированным ограничением клиента. Для конкретного плана учитывать его состав. Отсутствие связи означает, что конфликт по известным фактам не обнаружен.</rdfs:comment>
+        <rdfs:label xml:lang="ru">Противопоказанное упражнение в назначенном плане</rdfs:label>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#hasCurrentProgressRecord -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#hasCurrentProgressRecord">
+        <rdfs:subPropertyOf rdf:resource="http://www.example.org/sports-club-ai#hasProgressRecord"/>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:comment xml:lang="ru">Актуальная запись, выбранная приложением по времени и связи с рассматриваемым планом. При недостаточных данных требуется уточнение.</rdfs:comment>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#hasCurrentStatus -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#hasCurrentStatus">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#ClientStatus"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#hasFatigueLevel -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#hasFatigueLevel">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#ProgressRecord"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#FatigueLevel"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#hasLimitation -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#hasLimitation">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#MedicalLimitation"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#hasPlan -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#hasPlan">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#WorkoutPlan"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#hasPreviousStatus -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#hasPreviousStatus">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#ClientStatus"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#hasProgressRecord -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#hasProgressRecord">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#ProgressRecord"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#hasStatus -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#hasStatus">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#ClientPlan"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#PlanStatus"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#hasTrainer -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#hasTrainer">
+        <owl:inverseOf rdf:resource="http://www.example.org/sports-club-ai#isTrainerOf"/>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#AITrainer"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#isTrainerOf -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#isTrainerOf">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#AITrainer"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#recommendedStrategy -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#recommendedStrategy">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#RetentionStrategy"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#triggers -->
+
+    <owl:ObjectProperty rdf:about="http://www.example.org/sports-club-ai#triggers">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#InterventionEvent"/>
+        <rdfs:range rdf:resource="http://www.example.org/sports-club-ai#AITrainer"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#churnProbability -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#churnProbability">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#float"/>
+        <rdfs:comment xml:lang="ru">Оценка риска на момент расчёта. Значения демонстрационных клиентов условны.</rdfs:comment>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#daysSinceLastVisit -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#daysSinceLastVisit">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#integer"/>
+        <rdfs:comment xml:lang="ru">Число дней на момент расчёта снимка по подтверждённым посещениям. При неизвестной дате значение отсутствует.</rdfs:comment>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#endDate -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#endDate">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#ClientPlan"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#exerciseDifficulty -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#exerciseDifficulty">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Exercise"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#integer"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#exerciseDurationMin -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#exerciseDurationMin">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Exercise"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#integer"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#exerciseFocus -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#exerciseFocus">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Exercise"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+        <rdfs:comment xml:lang="ru">Учебная категория цели упражнения для поиска сопоставимых альтернатив. Допуск проверяется отдельно.</rdfs:comment>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#hasAge -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#hasAge">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#integer"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#hasTopic -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#hasTopic">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#InteractionEvent"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#isCatalogVerified -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#isCatalogVerified">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#PlanItem"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#boolean"/>
+        <rdfs:comment xml:lang="ru">В учебном примере отмечает проверенную запись каталога. Для решения о допуске нужны относящиеся к конкретному клиенту и упражнению сведения.</rdfs:comment>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#mood -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#mood">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#ProgressRecord"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#planDurationDays -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#planDurationDays">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#WorkoutPlan"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#integer"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#recordDate -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#recordDate">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#ProgressRecord"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#rpe -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#rpe">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#ProgressRecord"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#integer"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#startDate -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#startDate">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#ClientPlan"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#visitOccurredAt -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#visitOccurredAt">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#VisitEvent"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#dateTime"/>
+        <rdfs:comment xml:lang="ru">Дата и время подтверждённого посещения. Рабочий журнал и расчёт интервалов ведутся в приложении.</rdfs:comment>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#weeklyVisitsAvg -->
+
+    <owl:DatatypeProperty rdf:about="http://www.example.org/sports-club-ai#weeklyVisitsAvg">
+        <rdfs:domain rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#float"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#AITrainer -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#AITrainer"/>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#ActiveClient -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#ActiveClient">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Client"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#hasCurrentStatus"/>
+                        <owl:hasValue rdf:resource="http://www.example.org/sports-club-ai#ActiveStatus"/>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <rdfs:comment xml:lang="ru">Клиент с явно установленным текущим статусом ActiveStatus. Срок отсутствия на занятиях отражается отдельно в LongBreakClient.</rdfs:comment>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#ActivityEvent -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#ActivityEvent"/>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Beginner -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#Beginner">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#BeginnerExercise -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#BeginnerExercise">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#Exercise"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#BehavioralProfile -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#BehavioralProfile"/>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#ChurnriskEvent -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#ChurnriskEvent">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#InterventionEvent"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Client -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#Client">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#hasTrainer"/>
+                <owl:someValuesFrom rdf:resource="http://www.example.org/sports-club-ai#AITrainer"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#ClientPlan -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#ClientPlan"/>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#ClientStatus -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#ClientStatus"/>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#ClientWithLimitation -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#ClientWithLimitation">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Client"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#hasLimitation"/>
+                        <owl:someValuesFrom rdf:resource="http://www.example.org/sports-club-ai#MedicalLimitation"/>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#ClientWithWorkoutPlan -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#ClientWithWorkoutPlan">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Client"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#hasPlan"/>
+                        <owl:someValuesFrom rdf:resource="http://www.example.org/sports-club-ai#WorkoutPlan"/>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Exercise -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#Exercise">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#PlanItem"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Experienced -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#Experienced">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#hasPlan"/>
+                <owl:minQualifiedCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">2</owl:minQualifiedCardinality>
+                <owl:onClass rdf:resource="http://www.example.org/sports-club-ai#WorkoutPlan"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#FatigueLevel -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#FatigueLevel">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#MoodStatus"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#FeedbackComplaintEvent -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#FeedbackComplaintEvent">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#InteractionEvent"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#GentleReturnStrategy -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#GentleReturnStrategy">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#RetentionStrategy"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#HighFatigueProgressRecord -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#HighFatigueProgressRecord">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#ProgressRecord"/>
+                    <owl:Class>
+                        <owl:unionOf rdf:parseType="Collection">
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#hasFatigueLevel"/>
+                                <owl:hasValue rdf:resource="http://www.example.org/sports-club-ai#HighFatigue"/>
+                            </owl:Restriction>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#rpe"/>
+                                <owl:someValuesFrom>
+                                    <rdfs:Datatype>
+                                        <owl:onDatatype rdf:resource="http://www.w3.org/2001/XMLSchema#integer"/>
+                                        <owl:withRestrictions rdf:parseType="Collection">
+                                            <rdf:Description>
+                                                <xsd:minInclusive rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">8</xsd:minInclusive>
+                                            </rdf:Description>
+                                        </owl:withRestrictions>
+                                    </rdfs:Datatype>
+                                </owl:someValuesFrom>
+                            </owl:Restriction>
+                        </owl:unionOf>
+                    </owl:Class>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#HighRiskClient -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#HighRiskClient">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Client"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#churnProbability"/>
+                        <owl:someValuesFrom>
+                            <rdfs:Datatype>
+                                <owl:onDatatype rdf:resource="http://www.w3.org/2001/XMLSchema#float"/>
+                                <owl:withRestrictions rdf:parseType="Collection">
+                                    <rdf:Description>
+                                        <xsd:minInclusive rdf:datatype="http://www.w3.org/2001/XMLSchema#float">0.75</xsd:minInclusive>
+                                    </rdf:Description>
+                                </owl:withRestrictions>
+                            </rdfs:Datatype>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#InteractionEvent -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#InteractionEvent">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#ActivityEvent"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#InterventionEvent -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#InterventionEvent">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#ActivityEvent"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#LoadReductionStrategy -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#LoadReductionStrategy">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#RetentionStrategy"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#LongBreakClient -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#LongBreakClient">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Client"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#daysSinceLastVisit"/>
+                        <owl:someValuesFrom>
+                            <rdfs:Datatype>
+                                <owl:onDatatype rdf:resource="http://www.w3.org/2001/XMLSchema#integer"/>
+                                <owl:withRestrictions rdf:parseType="Collection">
+                                    <rdf:Description>
+                                        <xsd:minInclusive rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">14</xsd:minInclusive>
+                                    </rdf:Description>
+                                </owl:withRestrictions>
+                            </rdfs:Datatype>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#LowImpactExercise -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#LowImpactExercise">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#Exercise"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Meal -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#Meal">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#PlanItem"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#MedicalLimitation -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#MedicalLimitation"/>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#MediumRiskClient -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#MediumRiskClient">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Client"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#churnProbability"/>
+                        <owl:someValuesFrom>
+                            <rdfs:Datatype>
+                                <owl:onDatatype rdf:resource="http://www.w3.org/2001/XMLSchema#float"/>
+                                <owl:withRestrictions rdf:parseType="Collection">
+                                    <rdf:Description>
+                                        <xsd:minInclusive rdf:datatype="http://www.w3.org/2001/XMLSchema#float">0.45</xsd:minInclusive>
+                                    </rdf:Description>
+                                    <rdf:Description>
+                                        <xsd:maxExclusive rdf:datatype="http://www.w3.org/2001/XMLSchema#float">0.75</xsd:maxExclusive>
+                                    </rdf:Description>
+                                </owl:withRestrictions>
+                            </rdfs:Datatype>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#MissedWorkoutEvent -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#MissedWorkoutEvent">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#InterventionEvent"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#MoodStatus -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#MoodStatus"/>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#NeedsLoadAdjustment -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#NeedsLoadAdjustment">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Client"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#hasCurrentProgressRecord"/>
+                        <owl:someValuesFrom rdf:resource="http://www.example.org/sports-club-ai#HighFatigueProgressRecord"/>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <rdfs:comment xml:lang="ru">Сигнал для проверки нагрузки по актуальной записи. Исторические и неполные записи доступны для отдельного просмотра.</rdfs:comment>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#NeedsRetentionIntervention -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#NeedsRetentionIntervention">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <rdfs:comment xml:lang="ru">Основания сигнала: высокий риск, длительный перерыв либо SWRL-сочетание перерыва от 7 дней и риска от 0,50. Допуск к фактической отправке проверяет приложение.</rdfs:comment>
+        <rdfs:comment xml:lang="ru">Сигнал для рассмотрения в текущем снимке. Решение об отправке учитывает свежесть данных, паузу, канал и историю кампании.</rdfs:comment>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#NutritionPlan -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#NutritionPlan">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#ClientPlan"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#OnboardingStrategy -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#OnboardingStrategy">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#RetentionStrategy"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#PlanItem -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#PlanItem"/>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#PlanStatus -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#PlanStatus"/>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#PriorityCareClient -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#PriorityCareClient">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Client"/>
+                    <owl:Class>
+                        <owl:unionOf rdf:parseType="Collection">
+                            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#ClientWithLimitation"/>
+                            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#NeedsLoadAdjustment"/>
+                            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#ReturningClient"/>
+                        </owl:unionOf>
+                    </owl:Class>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#ProgressRecord -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#ProgressRecord"/>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#ReactivationStrategy -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#ReactivationStrategy">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#RetentionStrategy"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#RehabSafeExercise -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#RehabSafeExercise">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#LowImpactExercise"/>
+        <rdfs:comment xml:lang="ru">Устаревший общий ярлык. Пригодность рассматривается для конкретного случая.</rdfs:comment>
+        <owl:deprecated rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:deprecated>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#RetentionStrategy -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#RetentionStrategy"/>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#ReturningClient -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#ReturningClient">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Client"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#hasCurrentStatus"/>
+                        <owl:hasValue rdf:resource="http://www.example.org/sports-club-ai#ActiveStatus"/>
+                    </owl:Restriction>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#hasPreviousStatus"/>
+                        <owl:hasValue rdf:resource="http://www.example.org/sports-club-ai#SleepingStatus"/>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#SafeAdaptationStrategy -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#SafeAdaptationStrategy">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#RetentionStrategy"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#SafePlan -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#SafePlan">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#ClientPlan"/>
+        <rdfs:comment xml:lang="ru">Устаревший класс. Проверка выполняется для пары клиент и конкретный план: для каждого упражнения из contains сопоставить ограничения клиента hasLimitation со значениями contraindicatedFor упражнения. Пустое пересечение означает отсутствие обнаруженного конфликта по имеющимся фактам.</rdfs:comment>
+        <owl:deprecated rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:deprecated>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Sleeping -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#Sleeping">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Client"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#hasCurrentStatus"/>
+                        <owl:hasValue rdf:resource="http://www.example.org/sports-club-ai#SleepingStatus"/>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#StrictSleeping -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#StrictSleeping">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Sleeping"/>
+                    <owl:Class>
+                        <owl:complementOf>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#hasPlan"/>
+                                <owl:someValuesFrom rdf:resource="http://www.example.org/sports-club-ai#WorkoutPlan"/>
+                            </owl:Restriction>
+                        </owl:complementOf>
+                    </owl:Class>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <rdfs:comment xml:lang="ru">Частный учебный случай спящего клиента без тренировочного плана. Наличие плана совместимо с перерывом в посещениях.</rdfs:comment>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#TargetAudience -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#TargetAudience">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Client"/>
+                    <owl:Class>
+                        <owl:unionOf rdf:parseType="Collection">
+                            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Beginner"/>
+                            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Sleeping"/>
+                        </owl:unionOf>
+                    </owl:Class>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#VisitEvent -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#VisitEvent">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#ActivityEvent"/>
+    </owl:Class>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#WorkoutPlan -->
+
+    <owl:Class rdf:about="http://www.example.org/sports-club-ai#WorkoutPlan">
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#ClientPlan"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#contains"/>
+                <owl:someValuesFrom rdf:resource="http://www.example.org/sports-club-ai#Exercise"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://www.example.org/sports-club-ai#contains"/>
+                <owl:allValuesFrom rdf:resource="http://www.example.org/sports-club-ai#Exercise"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Active -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Active">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#PlanStatus"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#ActiveStatus -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#ActiveStatus">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#ClientStatus"/>
+        <owl:differentFrom rdf:resource="http://www.example.org/sports-club-ai#SleepingStatus"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#BackPain -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#BackPain">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#MedicalLimitation"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Completed -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Completed">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#PlanStatus"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#HighFatigue -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#HighFatigue">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#FatigueLevel"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Hypertension -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Hypertension">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#MedicalLimitation"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Ivanov -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Ivanov">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#Beginner"/>
+        <hasBehavioralProfile rdf:resource="http://www.example.org/sports-club-ai#Profile_CautiousBeginner"/>
+        <hasCurrentStatus rdf:resource="http://www.example.org/sports-club-ai#ActiveStatus"/>
+        <hasPlan rdf:resource="http://www.example.org/sports-club-ai#plan1"/>
+        <hasTrainer rdf:resource="http://www.example.org/sports-club-ai#agent1"/>
+        <churnProbability rdf:datatype="http://www.w3.org/2001/XMLSchema#float">0.2</churnProbability>
+        <daysSinceLastVisit rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">2</daysSinceLastVisit>
+        <hasAge rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">25</hasAge>
+        <weeklyVisitsAvg rdf:datatype="http://www.w3.org/2001/XMLSchema#float">2.5</weeklyVisitsAvg>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#KneeInjury -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#KneeInjury">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#MedicalLimitation"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#LowFatigue -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#LowFatigue">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#FatigueLevel"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#NormalFatigue -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#NormalFatigue">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#FatigueLevel"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Paused -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Paused">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#PlanStatus"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Petrov -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Petrov">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+        <hasActivityEvent rdf:resource="http://www.example.org/sports-club-ai#event_001"/>
+        <hasActivityEvent rdf:resource="http://www.example.org/sports-club-ai#visit_petrov_return"/>
+        <hasBehavioralProfile rdf:resource="http://www.example.org/sports-club-ai#Profile_RehabReturning"/>
+        <hasCurrentStatus rdf:resource="http://www.example.org/sports-club-ai#ActiveStatus"/>
+        <hasLimitation rdf:resource="http://www.example.org/sports-club-ai#KneeInjury"/>
+        <hasPlan rdf:resource="http://www.example.org/sports-club-ai#plan_petrov"/>
+        <hasPreviousStatus rdf:resource="http://www.example.org/sports-club-ai#SleepingStatus"/>
+        <hasProgressRecord rdf:resource="http://www.example.org/sports-club-ai#record_01"/>
+        <churnProbability rdf:datatype="http://www.w3.org/2001/XMLSchema#float">0.58</churnProbability>
+        <daysSinceLastVisit rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">3</daysSinceLastVisit>
+        <weeklyVisitsAvg rdf:datatype="http://www.w3.org/2001/XMLSchema#float">1.2</weeklyVisitsAvg>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Profile_CautiousBeginner -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Profile_CautiousBeginner">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#BehavioralProfile"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Profile_GoalDrivenRegular -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Profile_GoalDrivenRegular">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#BehavioralProfile"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Profile_IrregularDropoff -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Profile_IrregularDropoff">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#BehavioralProfile"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Profile_OverloadedStriver -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Profile_OverloadedStriver">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#BehavioralProfile"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Profile_RehabReturning -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Profile_RehabReturning">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#BehavioralProfile"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Sidorov -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Sidorov">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#StrictSleeping"/>
+        <hasBehavioralProfile rdf:resource="http://www.example.org/sports-club-ai#Profile_IrregularDropoff"/>
+        <hasCurrentStatus rdf:resource="http://www.example.org/sports-club-ai#SleepingStatus"/>
+        <churnProbability rdf:datatype="http://www.w3.org/2001/XMLSchema#float">0.85</churnProbability>
+        <daysSinceLastVisit rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">24</daysSinceLastVisit>
+        <hasAge rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">30</hasAge>
+        <weeklyVisitsAvg rdf:datatype="http://www.w3.org/2001/XMLSchema#float">0.1</weeklyVisitsAvg>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#SleepingStatus -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#SleepingStatus">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#ClientStatus"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Smirnov -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Smirnov">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#Beginner"/>
+        <hasActivityEvent rdf:resource="http://www.example.org/sports-club-ai#event_missed_smirnov"/>
+        <hasBehavioralProfile rdf:resource="http://www.example.org/sports-club-ai#Profile_IrregularDropoff"/>
+        <hasCurrentStatus rdf:resource="http://www.example.org/sports-club-ai#ActiveStatus"/>
+        <hasLimitation rdf:resource="http://www.example.org/sports-club-ai#Hypertension"/>
+        <hasPlan rdf:resource="http://www.example.org/sports-club-ai#plan_smirnov"/>
+        <churnProbability rdf:datatype="http://www.w3.org/2001/XMLSchema#float">0.52</churnProbability>
+        <daysSinceLastVisit rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">16</daysSinceLastVisit>
+        <hasAge rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">47</hasAge>
+        <weeklyVisitsAvg rdf:datatype="http://www.w3.org/2001/XMLSchema#float">0.6</weeklyVisitsAvg>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Strat_DeloadWeek -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Strat_DeloadWeek">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#LoadReductionStrategy"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Strat_GuidedOnboarding -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Strat_GuidedOnboarding">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#OnboardingStrategy"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Strat_MiniChallengeBonus -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Strat_MiniChallengeBonus">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#ReactivationStrategy"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Strat_PersonalCheckIn -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Strat_PersonalCheckIn">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#ReactivationStrategy"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Strat_SafeExerciseSwap -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Strat_SafeExerciseSwap">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#SafeAdaptationStrategy"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Strat_SoftReturnLightPlan -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Strat_SoftReturnLightPlan">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#GentleReturnStrategy"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#Volkova -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#Volkova">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#Experienced"/>
+        <hasBehavioralProfile rdf:resource="http://www.example.org/sports-club-ai#Profile_OverloadedStriver"/>
+        <hasCurrentProgressRecord rdf:resource="http://www.example.org/sports-club-ai#record_volkova"/>
+        <hasCurrentStatus rdf:resource="http://www.example.org/sports-club-ai#ActiveStatus"/>
+        <hasPlan rdf:resource="http://www.example.org/sports-club-ai#plan_volkova_1"/>
+        <hasPlan rdf:resource="http://www.example.org/sports-club-ai#plan_volkova_2"/>
+        <hasProgressRecord rdf:resource="http://www.example.org/sports-club-ai#record_volkova"/>
+        <hasTrainer rdf:resource="http://www.example.org/sports-club-ai#agent1"/>
+        <churnProbability rdf:datatype="http://www.w3.org/2001/XMLSchema#float">0.15</churnProbability>
+        <daysSinceLastVisit rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</daysSinceLastVisit>
+        <hasAge rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">29</hasAge>
+        <weeklyVisitsAvg rdf:datatype="http://www.w3.org/2001/XMLSchema#float">4.8</weeklyVisitsAvg>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#agent1 -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#agent1">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#AITrainer"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#burpees_hiit -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#burpees_hiit">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#Exercise"/>
+        <contraindicatedFor rdf:resource="http://www.example.org/sports-club-ai#Hypertension"/>
+        <contraindicatedFor rdf:resource="http://www.example.org/sports-club-ai#KneeInjury"/>
+        <exerciseDifficulty rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">5</exerciseDifficulty>
+        <exerciseDurationMin rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">15</exerciseDurationMin>
+        <exerciseFocus>whole_body_conditioning</exerciseFocus>
+        <isCatalogVerified rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</isCatalogVerified>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#event_001 -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#event_001">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#ChurnriskEvent"/>
+        <triggers rdf:resource="http://www.example.org/sports-club-ai#agent1"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#event_missed_smirnov -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#event_missed_smirnov">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#MissedWorkoutEvent"/>
+        <triggers rdf:resource="http://www.example.org/sports-club-ai#agent1"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#glute_bridge -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#glute_bridge">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#LowImpactExercise"/>
+        <exerciseDifficulty rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">2</exerciseDifficulty>
+        <exerciseDurationMin rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">10</exerciseDurationMin>
+        <exerciseFocus>lower_body_strength</exerciseFocus>
+        <isCatalogVerified rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</isCatalogVerified>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#plan1 -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#plan1">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#WorkoutPlan"/>
+        <contains rdf:resource="http://www.example.org/sports-club-ai#pushups"/>
+        <generatedBy rdf:resource="http://www.example.org/sports-club-ai#agent1"/>
+        <hasStatus rdf:resource="http://www.example.org/sports-club-ai#Active"/>
+        <endDate>2026-12-01</endDate>
+        <planDurationDays rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">30</planDurationDays>
+        <startDate>2026-11-01</startDate>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#plan_petrov -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#plan_petrov">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#WorkoutPlan"/>
+        <contains rdf:resource="http://www.example.org/sports-club-ai#squats"/>
+        <hasStatus rdf:resource="http://www.example.org/sports-club-ai#Paused"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#plan_smirnov -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#plan_smirnov">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#WorkoutPlan"/>
+        <contains rdf:resource="http://www.example.org/sports-club-ai#seated_leg_curl_light"/>
+        <generatedBy rdf:resource="http://www.example.org/sports-club-ai#agent1"/>
+        <hasStatus rdf:resource="http://www.example.org/sports-club-ai#Active"/>
+        <planDurationDays rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">30</planDurationDays>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#plan_volkova_1 -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#plan_volkova_1">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#WorkoutPlan"/>
+        <contains rdf:resource="http://www.example.org/sports-club-ai#glute_bridge"/>
+        <generatedBy rdf:resource="http://www.example.org/sports-club-ai#agent1"/>
+        <hasStatus rdf:resource="http://www.example.org/sports-club-ai#Completed"/>
+        <planDurationDays rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">30</planDurationDays>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#plan_volkova_2 -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#plan_volkova_2">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#WorkoutPlan"/>
+        <contains rdf:resource="http://www.example.org/sports-club-ai#swimming_easy"/>
+        <generatedBy rdf:resource="http://www.example.org/sports-club-ai#agent1"/>
+        <hasStatus rdf:resource="http://www.example.org/sports-club-ai#Active"/>
+        <planDurationDays rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">45</planDurationDays>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#pushups -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#pushups">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#BeginnerExercise"/>
+        <exerciseDifficulty rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">2</exerciseDifficulty>
+        <exerciseDurationMin rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">10</exerciseDurationMin>
+        <exerciseFocus>upper_body_push</exerciseFocus>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#record_01 -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#record_01">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#ProgressRecord"/>
+        <hasFatigueLevel rdf:resource="http://www.example.org/sports-club-ai#HighFatigue"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#record_volkova -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#record_volkova">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#ProgressRecord"/>
+        <belongsToPlan rdf:resource="http://www.example.org/sports-club-ai#plan_volkova_2"/>
+        <hasFatigueLevel rdf:resource="http://www.example.org/sports-club-ai#HighFatigue"/>
+        <mood>exhausted</mood>
+        <recordDate>2026-12-07</recordDate>
+        <rpe rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">9</rpe>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#seated_leg_curl_light -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#seated_leg_curl_light">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#LowImpactExercise"/>
+        <exerciseDifficulty rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">2</exerciseDifficulty>
+        <exerciseDurationMin rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">14</exerciseDurationMin>
+        <exerciseFocus>lower_body_strength</exerciseFocus>
+        <isCatalogVerified rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</isCatalogVerified>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#squats -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#squats">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#Exercise"/>
+        <contraindicatedFor rdf:resource="http://www.example.org/sports-club-ai#KneeInjury"/>
+        <exerciseDifficulty rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">3</exerciseDifficulty>
+        <exerciseDurationMin rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">12</exerciseDurationMin>
+        <exerciseFocus>lower_body_strength</exerciseFocus>
+        <isCatalogVerified rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</isCatalogVerified>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#swimming_easy -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#swimming_easy">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#LowImpactExercise"/>
+        <exerciseDifficulty rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</exerciseDifficulty>
+        <exerciseDurationMin rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">25</exerciseDurationMin>
+        <exerciseFocus>cardio_endurance</exerciseFocus>
+        <isCatalogVerified rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</isCatalogVerified>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#visit_petrov_return -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#visit_petrov_return">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#VisitEvent"/>
+        <visitOccurredAt rdf:datatype="http://www.w3.org/2001/XMLSchema#dateTime">2026-12-06T18:00:00+07:00</visitOccurredAt>
+        <rdfs:comment xml:lang="ru">Условный подтверждённый визит для демонстрации сценария возврата.</rdfs:comment>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://www.example.org/sports-club-ai#wall_sit_isometric -->
+
+    <owl:NamedIndividual rdf:about="http://www.example.org/sports-club-ai#wall_sit_isometric">
+        <rdf:type rdf:resource="http://www.example.org/sports-club-ai#Exercise"/>
+        <contraindicatedFor rdf:resource="http://www.example.org/sports-club-ai#Hypertension"/>
+        <exerciseDifficulty rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">3</exerciseDifficulty>
+        <exerciseDurationMin rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">8</exerciseDurationMin>
+        <exerciseFocus>lower_body_strength</exerciseFocus>
+        <isCatalogVerified rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</isCatalogVerified>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // General axioms
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <owl:Class>
+        <owl:intersectionOf rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Client"/>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#HighRiskClient"/>
+                    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#LongBreakClient"/>
+                </owl:unionOf>
+            </owl:Class>
+        </owl:intersectionOf>
+        <rdfs:subClassOf rdf:resource="http://www.example.org/sports-club-ai#NeedsRetentionIntervention"/>
+    </owl:Class>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointClasses"/>
+        <owl:members rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#AITrainer"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#ActivityEvent"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#BehavioralProfile"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#Client"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#ClientPlan"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#ClientStatus"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#MedicalLimitation"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#MoodStatus"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#PlanItem"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#PlanStatus"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#ProgressRecord"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#RetentionStrategy"/>
+        </owl:members>
+    </rdf:Description>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDifferent"/>
+        <owl:distinctMembers rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#plan1"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#plan_petrov"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#plan_smirnov"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#plan_volkova_1"/>
+            <rdf:Description rdf:about="http://www.example.org/sports-club-ai#plan_volkova_2"/>
+        </owl:distinctMembers>
+    </rdf:Description>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Rules
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#rule_client">
+        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#Variable"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#rule_exercise">
+        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#Variable"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#rule_days_without_visit">
+        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#Variable"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#rule_churn_probability">
+        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#Variable"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#rule_plan">
+        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#Variable"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="http://www.example.org/sports-club-ai#rule_limitation">
+        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#Variable"/>
+    </rdf:Description>
+    <rdf:Description>
+        <rdfs:label xml:lang="ru">Рекомендация пересмотра упражнения при известном конфликте</rdfs:label>
+        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#Imp"/>
+        <swrl:body>
+            <rdf:Description>
+                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                <rdf:first>
+                    <rdf:Description>
+                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#IndividualPropertyAtom"/>
+                        <swrl:propertyPredicate rdf:resource="http://www.example.org/sports-club-ai#hasContraindicatedExercise"/>
+                        <swrl:argument1 rdf:resource="http://www.example.org/sports-club-ai#rule_client"/>
+                        <swrl:argument2 rdf:resource="http://www.example.org/sports-club-ai#rule_exercise"/>
+                    </rdf:Description>
+                </rdf:first>
+                <rdf:rest>
+                    <rdf:Description>
+                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                        <rdf:first>
+                            <rdf:Description>
+                                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#ClassAtom"/>
+                                <swrl:classPredicate rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+                                <swrl:argument1 rdf:resource="http://www.example.org/sports-club-ai#rule_client"/>
+                            </rdf:Description>
+                        </rdf:first>
+                        <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+                    </rdf:Description>
+                </rdf:rest>
+            </rdf:Description>
+        </swrl:body>
+        <swrl:head>
+            <rdf:Description>
+                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                <rdf:first>
+                    <rdf:Description>
+                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#IndividualPropertyAtom"/>
+                        <swrl:propertyPredicate rdf:resource="http://www.example.org/sports-club-ai#recommendedStrategy"/>
+                        <swrl:argument1 rdf:resource="http://www.example.org/sports-club-ai#rule_client"/>
+                        <swrl:argument2 rdf:resource="http://www.example.org/sports-club-ai#Strat_SafeExerciseSwap"/>
+                    </rdf:Description>
+                </rdf:first>
+                <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+            </rdf:Description>
+        </swrl:head>
+    </rdf:Description>
+    <rdf:Description>
+        <rdfs:label xml:lang="ru">Ранний сигнал удержания по визитам и риску</rdfs:label>
+        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#Imp"/>
+        <swrl:body>
+            <rdf:Description>
+                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                <rdf:first>
+                    <rdf:Description>
+                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#ClassAtom"/>
+                        <swrl:classPredicate rdf:resource="http://www.example.org/sports-club-ai#Client"/>
+                        <swrl:argument1 rdf:resource="http://www.example.org/sports-club-ai#rule_client"/>
+                    </rdf:Description>
+                </rdf:first>
+                <rdf:rest>
+                    <rdf:Description>
+                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                        <rdf:first>
+                            <rdf:Description>
+                                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#DatavaluedPropertyAtom"/>
+                                <swrl:propertyPredicate rdf:resource="http://www.example.org/sports-club-ai#daysSinceLastVisit"/>
+                                <swrl:argument1 rdf:resource="http://www.example.org/sports-club-ai#rule_client"/>
+                                <swrl:argument2 rdf:resource="http://www.example.org/sports-club-ai#rule_days_without_visit"/>
+                            </rdf:Description>
+                        </rdf:first>
+                        <rdf:rest>
+                            <rdf:Description>
+                                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                                <rdf:first>
+                                    <rdf:Description>
+                                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#BuiltinAtom"/>
+                                        <swrl:builtin rdf:resource="http://www.w3.org/2003/11/swrlb#greaterThanOrEqual"/>
+                                        <swrl:arguments>
+                                            <rdf:Description>
+                                                <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#List"/>
+                                                <rdf:first rdf:resource="http://www.example.org/sports-club-ai#rule_days_without_visit"/>
+                                                <rdf:rest>
+                                                    <rdf:Description>
+                                                        <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#List"/>
+                                                        <rdf:first rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">7</rdf:first>
+                                                        <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+                                                    </rdf:Description>
+                                                </rdf:rest>
+                                            </rdf:Description>
+                                        </swrl:arguments>
+                                    </rdf:Description>
+                                </rdf:first>
+                                <rdf:rest>
+                                    <rdf:Description>
+                                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                                        <rdf:first>
+                                            <rdf:Description>
+                                                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#DatavaluedPropertyAtom"/>
+                                                <swrl:propertyPredicate rdf:resource="http://www.example.org/sports-club-ai#churnProbability"/>
+                                                <swrl:argument1 rdf:resource="http://www.example.org/sports-club-ai#rule_client"/>
+                                                <swrl:argument2 rdf:resource="http://www.example.org/sports-club-ai#rule_churn_probability"/>
+                                            </rdf:Description>
+                                        </rdf:first>
+                                        <rdf:rest>
+                                            <rdf:Description>
+                                                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                                                <rdf:first>
+                                                    <rdf:Description>
+                                                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#BuiltinAtom"/>
+                                                        <swrl:builtin rdf:resource="http://www.w3.org/2003/11/swrlb#greaterThanOrEqual"/>
+                                                        <swrl:arguments>
+                                                            <rdf:Description>
+                                                                <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#List"/>
+                                                                <rdf:first rdf:resource="http://www.example.org/sports-club-ai#rule_churn_probability"/>
+                                                                <rdf:rest>
+                                                                    <rdf:Description>
+                                                                        <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#List"/>
+                                                                        <rdf:first rdf:datatype="http://www.w3.org/2001/XMLSchema#float">0.5</rdf:first>
+                                                                        <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+                                                                    </rdf:Description>
+                                                                </rdf:rest>
+                                                            </rdf:Description>
+                                                        </swrl:arguments>
+                                                    </rdf:Description>
+                                                </rdf:first>
+                                                <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+                                            </rdf:Description>
+                                        </rdf:rest>
+                                    </rdf:Description>
+                                </rdf:rest>
+                            </rdf:Description>
+                        </rdf:rest>
+                    </rdf:Description>
+                </rdf:rest>
+            </rdf:Description>
+        </swrl:body>
+        <swrl:head>
+            <rdf:Description>
+                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                <rdf:first>
+                    <rdf:Description>
+                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#ClassAtom"/>
+                        <swrl:classPredicate rdf:resource="http://www.example.org/sports-club-ai#NeedsRetentionIntervention"/>
+                        <swrl:argument1 rdf:resource="http://www.example.org/sports-club-ai#rule_client"/>
+                    </rdf:Description>
+                </rdf:first>
+                <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+            </rdf:Description>
+        </swrl:head>
+    </rdf:Description>
+    <rdf:Description>
+        <rdfs:label xml:lang="ru">Проверка противопоказаний клиента</rdfs:label>
+        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#Imp"/>
+        <swrl:body>
+            <rdf:Description>
+                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                <rdf:first>
+                    <rdf:Description>
+                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#ClassAtom"/>
+                        <swrl:classPredicate rdf:resource="http://www.example.org/sports-club-ai#WorkoutPlan"/>
+                        <swrl:argument1 rdf:resource="http://www.example.org/sports-club-ai#rule_plan"/>
+                    </rdf:Description>
+                </rdf:first>
+                <rdf:rest>
+                    <rdf:Description>
+                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                        <rdf:first>
+                            <rdf:Description>
+                                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#IndividualPropertyAtom"/>
+                                <swrl:propertyPredicate rdf:resource="http://www.example.org/sports-club-ai#hasPlan"/>
+                                <swrl:argument1 rdf:resource="http://www.example.org/sports-club-ai#rule_client"/>
+                                <swrl:argument2 rdf:resource="http://www.example.org/sports-club-ai#rule_plan"/>
+                            </rdf:Description>
+                        </rdf:first>
+                        <rdf:rest>
+                            <rdf:Description>
+                                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                                <rdf:first>
+                                    <rdf:Description>
+                                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#IndividualPropertyAtom"/>
+                                        <swrl:propertyPredicate rdf:resource="http://www.example.org/sports-club-ai#contraindicatedFor"/>
+                                        <swrl:argument1 rdf:resource="http://www.example.org/sports-club-ai#rule_exercise"/>
+                                        <swrl:argument2 rdf:resource="http://www.example.org/sports-club-ai#rule_limitation"/>
+                                    </rdf:Description>
+                                </rdf:first>
+                                <rdf:rest>
+                                    <rdf:Description>
+                                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                                        <rdf:first>
+                                            <rdf:Description>
+                                                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#IndividualPropertyAtom"/>
+                                                <swrl:propertyPredicate rdf:resource="http://www.example.org/sports-club-ai#contains"/>
+                                                <swrl:argument1 rdf:resource="http://www.example.org/sports-club-ai#rule_plan"/>
+                                                <swrl:argument2 rdf:resource="http://www.example.org/sports-club-ai#rule_exercise"/>
+                                            </rdf:Description>
+                                        </rdf:first>
+                                        <rdf:rest>
+                                            <rdf:Description>
+                                                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                                                <rdf:first>
+                                                    <rdf:Description>
+                                                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#IndividualPropertyAtom"/>
+                                                        <swrl:propertyPredicate rdf:resource="http://www.example.org/sports-club-ai#hasLimitation"/>
+                                                        <swrl:argument1 rdf:resource="http://www.example.org/sports-club-ai#rule_client"/>
+                                                        <swrl:argument2 rdf:resource="http://www.example.org/sports-club-ai#rule_limitation"/>
+                                                    </rdf:Description>
+                                                </rdf:first>
+                                                <rdf:rest>
+                                                    <rdf:Description>
+                                                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                                                        <rdf:first>
+                                                            <rdf:Description>
+                                                                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#ClassAtom"/>
+                                                                <swrl:classPredicate rdf:resource="http://www.example.org/sports-club-ai#Exercise"/>
+                                                                <swrl:argument1 rdf:resource="http://www.example.org/sports-club-ai#rule_exercise"/>
+                                                            </rdf:Description>
+                                                        </rdf:first>
+                                                        <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+                                                    </rdf:Description>
+                                                </rdf:rest>
+                                            </rdf:Description>
+                                        </rdf:rest>
+                                    </rdf:Description>
+                                </rdf:rest>
+                            </rdf:Description>
+                        </rdf:rest>
+                    </rdf:Description>
+                </rdf:rest>
+            </rdf:Description>
+        </swrl:body>
+        <swrl:head>
+            <rdf:Description>
+                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                <rdf:first>
+                    <rdf:Description>
+                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#IndividualPropertyAtom"/>
+                        <swrl:propertyPredicate rdf:resource="http://www.example.org/sports-club-ai#hasContraindicatedExercise"/>
+                        <swrl:argument1 rdf:resource="http://www.example.org/sports-club-ai#rule_client"/>
+                        <swrl:argument2 rdf:resource="http://www.example.org/sports-club-ai#rule_exercise"/>
+                    </rdf:Description>
+                </rdf:first>
+                <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+            </rdf:Description>
+        </swrl:head>
+    </rdf:Description>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

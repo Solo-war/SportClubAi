@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "status": "research_only_requires_domain_review",
+  "ontology": {
+    "file": "AI_Trainer_Implementation_Context_Consolidated/ontology/sports_club_ai_v2_2.owl",
+    "base_iri": "http://www.example.org/sports-club-ai#"
+  },
+  "source": {
+    "name": "yuhonas/free-exercise-db",
+    "revision": "1932bd844ae839ec2d9bcdc95be43f49636ee0d4",
+    "dataset_url": "https://github.com/yuhonas/free-exercise-db/blob/1932bd844ae839ec2d9bcdc95be43f49636ee0d4/dist/exercises.json",
+    "license": "Unlicense",
+    "license_url": "https://github.com/yuhonas/free-exercise-db/blob/1932bd844ae839ec2d9bcdc95be43f49636ee0d4/LICENSE.md",
+    "usage": "Research candidate mappings and equipment metadata only; no medical clearance"
+  },
+  "mapping_policy": {
+    "all_mappings_require_human_confirmation": true,
+    "missing_equipment_is_unknown_not_empty": true,
+    "missing_contraindication_is_unknown_not_safe": true,
+    "catalog_evidence_state_until_review": "missing"
+  },
+  "entries": [
+    {
+      "exercise_iri": "http://www.example.org/sports-club-ai#burpees_hiit",
+      "external_id": "Burpees",
+      "external_name": "Burpees",
+      "source_equipment": "body only",
+      "proposed_equipment_ids": [],
+      "mapping_status": "proposed",
+      "mapping_issue": "OWL specifies HIIT; the external record describes generic burpees"
+    },
+    {
+      "exercise_iri": "http://www.example.org/sports-club-ai#glute_bridge",
+      "external_id": "Butt_Lift_Bridge",
+      "external_name": "Butt Lift (Bridge)",
+      "source_equipment": "body only",
+      "proposed_equipment_ids": [],
+      "mapping_status": "proposed",
+      "mapping_issue": "Exercise identity and technique require review"
+    },
+    {
+      "exercise_iri": "http://www.example.org/sports-club-ai#pushups",
+      "external_id": null,
+      "external_name": null,
+      "source_equipment": null,
+      "proposed_equipment_ids": null,
+      "mapping_status": "unmatched",
+      "mapping_issue": "Source has multiple push-up variations, no unambiguous generic record"
+    },
+    {
+      "exercise_iri": "http://www.example.org/sports-club-ai#seated_leg_curl_light",
+      "external_id": "Seated_Leg_Curl",
+      "external_name": "Seated Leg Curl",
+      "source_equipment": "machine",
+      "proposed_equipment_ids": ["machine"],
+      "mapping_status": "proposed",
+      "mapping_issue": "OWL specifies light intensity; source record has no matching load scope"
+    },
+    {
+      "exercise_iri": "http://www.example.org/sports-club-ai#squats",
+      "external_id": "Bodyweight_Squat",
+      "external_name": "Bodyweight Squat",
+      "source_equipment": "body only",
+      "proposed_equipment_ids": [],
+      "mapping_status": "proposed",
+      "mapping_issue": "OWL does not specify whether this is a bodyweight squat"
+    },
+    {
+      "exercise_iri": "http://www.example.org/sports-club-ai#swimming_easy",
+      "external_id": null,
+      "external_name": null,
+      "source_equipment": null,
+      "proposed_equipment_ids": null,
+      "mapping_status": "unmatched",
+      "mapping_issue": "No swimming record found in selected source"
+    },
+    {
+      "exercise_iri": "http://www.example.org/sports-club-ai#wall_sit_isometric",
+      "external_id": null,
+      "external_name": null,
+      "source_equipment": null,
+      "proposed_equipment_ids": null,
+      "mapping_status": "unmatched",
+      "mapping_issue": "No wall-sit record found in selected source"
+    }
+  ]
+}
