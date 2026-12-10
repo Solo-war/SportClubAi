@@ -52,10 +52,10 @@ For each task, run the named test command immediately after writing the test (ex
 
 **Interfaces:** load_snapshot(path: Path) -> OntologySnapshot with ontology_version, exercise_by_iri and limitation_by_iri; invalid files raise CatalogLoadError. Catalog service reads one snapshot per process and exposes explicit health failure.
 
-- [ ] Write test_owl_seven_exercises_and_known_conflicts and test_invalid_ontology_fails_closed in backend/tests/test_catalog_ontology.py. Assert seven Exercise descendants/instances, squats contraindicatedFor KneeInjury and burpees_hiit for KneeInjury and Hypertension; invalid path/content raises CatalogLoadError.
+- [ ] Write test_owl_seven_exercises_and_known_conflicts and test_invalid_ontology_fails_closed in backend/tests/test_catalog_ontology.py. Assert seven Exercise descendants/instances, squats contraindicatedFor KneeInjury and burpees_hiit for KneeInjury and Hypertension; missing isCatalogVerified remains null; snapshot maps cannot be mutated; invalid path/content raises CatalogLoadError. Add readiness tests proving explicit synthetic mode does not require OWL and real mode reports 503 on invalid OWL.
 - [ ] Run those tests and record RED.
 - [ ] Add pinned Owlready2 dependency and an OWL file mount/copy. Implement loader with a fresh World and file URI; validate required properties, unique IRI, positive duration and focus. Do not query or mutate demo individuals as application clients.
-- [ ] Run tests for GREEN; commit loader and packaging.
+- [ ] Run `python -m pytest backend/tests/test_catalog_ontology.py backend/tests/test_catalog_readiness.py -q` for GREEN; run the full backend suite with its Compose test services; commit loader and packaging.
 
 ### Task 2: Reproduce Pellet consequences
 

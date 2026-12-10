@@ -3,3 +3,4 @@ WORKDIR /app
 COPY backend/pyproject.toml /tmp/project/pyproject.toml
 RUN pip install --no-cache-dir /tmp/project
 COPY backend /app/backend
+COPY AI_Trainer_Implementation_Context_Consolidated/ontology/sports_club_ai_v2_2.owl /app/ontology/sports_club_ai_v2_2.owl

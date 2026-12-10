@@ -1,18 +1,51 @@
 import json
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends
+from fastapi import Depends, Response
 
 from backend.common import ApiError, application, internal
 from backend.plan_contract import Candidate, CatalogEvaluation, EvaluateCandidatesRequest
+from backend.catalog.ontology import CatalogLoadError, load_snapshot
 
 app = application()
 FIXTURES = Path(__file__).parents[1] / "demo" / "fixtures.json"
+DEFAULT_OWL_PATH = (
+    Path(__file__).parents[2] / "AI_Trainer_Implementation_Context_Consolidated" / "ontology" / "sports_club_ai_v2_2.owl"
+)
+REAL_CATALOG_AVAILABLE = False
+
+
+@asynccontextmanager
+async def catalog_lifespan(application):
+    application.state.ontology = None
+    application.state.ontology_error = None
+    if os.environ.get("PLAN_CATALOG_SOURCE") != "synthetic":
+        owl_path = Path(os.environ.get("OWL_PATH", DEFAULT_OWL_PATH))
+        try:
+            application.state.ontology = load_snapshot(owl_path)
+        except CatalogLoadError as error:
+            application.state.ontology_error = error
+    yield
+
+
+app.router.lifespan_context = catalog_lifespan
 
 
 def demo_data():
     return json.loads(FIXTURES.read_text(encoding="utf-8"))
+
+
+@app.get("/health/ready")
+def ready(response: Response):
+    if os.environ.get("PLAN_CATALOG_SOURCE") == "synthetic":
+        return {"status": "ready", "source": "synthetic"}
+    ontology = getattr(app.state, "ontology", None)
+    if ontology is None or getattr(app.state, "ontology_error", None) is not None or not REAL_CATALOG_AVAILABLE:
+        response.status_code = 503
+        return {"status": "not_ready", "reason": "ONTOLOGY_UNAVAILABLE"}
+    return {"status": "ready", "ontology_version": ontology.ontology_version}
 
 
 @app.get("/internal/v1/catalog/form-references", dependencies=[Depends(internal)])

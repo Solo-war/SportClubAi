@@ -53,7 +53,13 @@ services:
     environment:
       <<: *service-env
       PLAN_CATALOG_SOURCE: ${PLAN_CATALOG_SOURCE:-}
+      OWL_PATH: /app/ontology/sports_club_ai_v2_2.owl
     command: uvicorn backend.catalog.main:app --host 0.0.0.0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).read()"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
   training:
     <<: *backend
     environment:
