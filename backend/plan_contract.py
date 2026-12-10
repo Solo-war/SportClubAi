@@ -175,6 +175,75 @@ class PublicReview(BaseModel):
     reason_code: str
 
 
+VersionStatus = Literal["active", "paused", "superseded"]
+
+
+class PublicationResult(BaseModel):
+    status: Literal["published"] = "published"
+    plan_id: UUID
+    plan_version_id: UUID
+    version_status: VersionStatus
+
+
+class RequestConfirmation(PublicationResult):
+    option_id: UUID
+
+
+class ConfirmRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    option_id: UUID
+
+
+class RevalidateRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    plan_version_id: UUID
+
+
+class PlanValidation(BaseModel):
+    result: Literal["passed", "conflict", "not_eligible"]
+    reason_codes: list[str]
+    estimated_session_minutes: list[Positive | None]
+
+
+class ValidationInputs(BaseModel):
+    context: PlanContext
+    catalog: CatalogEvaluation
+    versions: InputVersions
+
+
+class CurrentPosition(PlanPosition):
+    item_id: UUID
+
+
+class CurrentSession(PlanSession):
+    session_id: UUID
+    positions: list[CurrentPosition]
+    checked_estimated_total_minutes: Positive | None = None
+
+
+class CurrentPlan(BaseModel):
+    plan_id: UUID
+    plan_version_id: UUID
+    version_no: Positive
+    version_status: VersionStatus
+    execution_allowed: bool
+    blocked_reason: str | None
+    reason_codes: list[str]
+    sessions: list[CurrentSession]
+
+
+class CurrentPlanResult(BaseModel):
+    current: CurrentPlan | None
+
+
+class RevalidationResult(PublicationResult):
+    status: Literal["checked"] = "checked"
+    result: Literal["passed", "conflict", "not_eligible"]
+    execution_allowed: bool
+    blocked_reason: str | None
+    reason_codes: list[str]
+
+
 class PlanRequestResult(BaseModel):
     request_id: UUID
     mode: Literal["new_plan"]
@@ -183,7 +252,7 @@ class PlanRequestResult(BaseModel):
     diagnostics: list[Diagnostic]
     review: PublicReview | None
     input_versions: InputVersions
-    confirmation: None = None
+    confirmation: RequestConfirmation | None = None
 
     @model_validator(mode="after")
     def check_outcome(self):

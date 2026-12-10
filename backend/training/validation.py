@@ -1,0 +1,69 @@
+from uuid import UUID
+
+from backend.catalog.client import evaluate_candidates
+from backend.catalog.main import demo_data
+from backend.common import ApiError
+from backend.plan_contract import (
+    CatalogEvaluation, InputVersions, PlanContext, PlanSession, PlanValidation, Slot,
+    ValidationInputs,
+)
+from backend.training.calculation import position_diagnostic
+from backend.training.clients import fetch_plan_context
+
+POLICY_VERSION = "plan-mvp-1"
+
+
+def load_validation_inputs(actor: UUID, sessions: list[PlanSession]) -> ValidationInputs:
+    context = fetch_plan_context(actor)
+    if context.readiness != "ready":
+        raise ApiError(409, "PROFILE_INCOMPLETE", "Завершите или отмените черновик анкеты")
+    iris = sorted({position.exercise_iri for session in sessions for position in session.positions})
+    catalog = evaluate_candidates(iris, context.answers.limitation_iris, context.context_version)
+    return ValidationInputs(
+        context=context, catalog=catalog,
+        versions=InputVersions(
+            context_version=context.context_version, profile_version=context.profile_version,
+            catalog_version=catalog.catalog_version,
+            template_version=demo_data()["templates"]["template_version"],
+            evaluation_policy_version=POLICY_VERSION,
+        ),
+    )
+
+
+def validate_saved_plan(context: PlanContext, sessions: list[PlanSession], catalog: CatalogEvaluation) -> PlanValidation:
+    answers = context.answers
+    candidates = {candidate.exercise_iri: candidate for candidate in catalog.candidates}
+    reasons = set()
+    durations = []
+    weekdays = [session.weekday for session in sessions]
+    if (len(sessions) != answers.sessions_per_week or len(set(weekdays)) != len(weekdays)
+            or not set(weekdays) <= set(answers.available_weekdays)):
+        reasons.add("INVALID_SCHEDULE")
+
+    for session in sessions:
+        total = session.overhead_minutes
+        complete_duration = True
+        for position in session.positions:
+            if position.slot_focus != answers.goal_code:
+                reasons.add("GOAL_MISMATCH")
+            slot = Slot(slot_focus=position.slot_focus, exercise_pool_iris=[position.exercise_iri],
+                        prescription=position.prescription)
+            candidate = candidates.get(position.exercise_iri)
+            diagnostic = position_diagnostic(context, slot, candidate, position.exercise_iri)
+            if diagnostic:
+                reasons.add(diagnostic.code)
+            minutes = candidate.estimated_position_minutes if candidate else None
+            if minutes is None:
+                complete_duration = False
+            total += minutes or 1
+        if not session.positions:
+            reasons.add("EMPTY_PLAN")
+        if total > answers.max_session_minutes:
+            reasons.add("SESSION_TIME_LIMIT_EXCEEDED")
+        durations.append(total if complete_duration else None)
+    if not sessions:
+        reasons.add("EMPTY_PLAN")
+    return PlanValidation(
+        result="conflict" if "KNOWN_CONTRAINDICATION" in reasons else "not_eligible" if reasons else "passed",
+        reason_codes=sorted(reasons), estimated_session_minutes=durations,
+    )
