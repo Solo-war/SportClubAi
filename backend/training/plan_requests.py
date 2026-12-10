@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, Response
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -16,7 +16,8 @@ from backend.plan_contract import InputVersions, PlanRequestResult, TemplateCata
 from backend.training.calculation import calculate_plan, matching_templates
 from backend.training.clients import check_session, fetch_plan_context
 from backend.training.db import database
-from backend.training.models import OperationKey, PlanOption, PlanRequest, ReviewRequest
+from backend.training.models import OperationKey, PlanOption, PlanRequest, ReviewRequest, PlanVersion
+from backend.training.locking import lock_client
 
 router = APIRouter(prefix="/api/v1/plans/requests")
 DB = Annotated[Session, Depends(database)]
@@ -47,7 +48,15 @@ def render(db, request):
     options = db.scalars(select(PlanOption).where(PlanOption.request_id == request.id).order_by(PlanOption.rank))
     review = db.get(ReviewRequest, request.review_request_id) if request.review_request_id else None
     reason_code = next(iter(review.reason_codes), None) if review else None
+    confirmation = None
+    if request.confirmed_option_id:
+        version = db.scalar(select(PlanVersion).where(PlanVersion.source_option_id == request.confirmed_option_id))
+        confirmation = {
+            "option_id": request.confirmed_option_id, "plan_id": version.plan_id,
+            "plan_version_id": version.id, "version_status": version.status,
+        }
     return PlanRequestResult(
+        confirmation=confirmation,
         request_id=request.id, mode=request.mode, status=request.result_status,
         input_versions=request.input_versions, diagnostics=request.diagnostics,
         options=[
@@ -113,17 +122,20 @@ def generate(
         return existing
     if payload.mode != "new_plan" or {"base_plan_version_id", "item_id"} & payload.model_fields_set:
         raise ApiError(422, "MODE_FIELDS_INVALID", "Поддерживается первичный подбор плана")
+    from backend.training.publication import reject_existing_plan
+
+    reject_existing_plan(db, actor)
     db.rollback()
     context, templates, catalog, versions = inputs(actor)
     calculated = calculate_plan(context, templates, catalog)
 
-    lock = int(fingerprint([actor, SCOPE, key])[:16], 16) - 2**63
-    db.execute(text("select pg_advisory_xact_lock(:lock)"), {"lock": lock})
+    lock_client(db, actor)
     existing = replay(db, actor, key, payload_hash)
     if existing is not None:
         response.status_code = 200
         return existing
 
+    reject_existing_plan(db, actor)
     request = PlanRequest(
         client_id=actor, initiated_by=actor, mode=payload.mode, input_versions=versions.model_dump(mode="json"),
         result_status=calculated.status, diagnostics=[d.model_dump() for d in calculated.diagnostics],

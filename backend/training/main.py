@@ -7,7 +7,10 @@ from backend.training.clients import check_session
 from backend.training.plan_requests import router
 
 app = application()
+from backend.training.publication import router as publication_router
+
 app.include_router(router)
+app.include_router(publication_router)
 
 
 @app.get("/api/v1/plans/form-options")

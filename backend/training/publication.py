@@ -1,0 +1,137 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Header, Response
+from sqlalchemy import select
+
+from backend.common import ApiError
+from backend.plan_contract import ConfirmRequest, PlanSession, PublicationResult
+from backend.training.locking import lock_client
+from backend.training.models import (
+    OperationKey, Plan, PlanExecutionCheck, PlanItem, PlanOption, PlanSessionRow, PlanVersion,
+)
+from backend.training.plan_requests import Actor, DB, fingerprint, owned_request
+from backend.training.validation import load_validation_inputs, validate_saved_plan
+
+router = APIRouter(prefix="/api/v1/plans/requests")
+
+
+def published_result(db, version):
+    return PublicationResult(
+        plan_id=version.plan_id, plan_version_id=version.id, version_status=version.status,
+    )
+
+
+def confirmation(db, actor, request_id, option_id, key, payload_hash):
+    request = owned_request(db, request_id, actor)
+    option = db.scalar(select(PlanOption).where(
+        PlanOption.id == option_id, PlanOption.request_id == request_id,
+    ))
+    if option is None:
+        raise ApiError(404, "NOT_FOUND", "Вариант не найден")
+    operation = db.get(OperationKey, (actor, "confirm", key))
+    if operation and operation.payload_fingerprint != payload_hash:
+        raise ApiError(409, "IDEMPOTENCY_KEY_REUSED", "Ключ уже использован для другого запроса")
+    if operation:
+        version = db.get(PlanVersion, operation.result_id)
+        return request, option, published_result(db, version)
+    if request.confirmed_option_id:
+        if request.confirmed_option_id != option_id:
+            raise ApiError(409, "REQUEST_ALREADY_CONFIRMED", "Другой вариант этого расчёта уже подтверждён")
+        version = db.scalar(select(PlanVersion).where(PlanVersion.source_option_id == option_id))
+        return request, option, published_result(db, version)
+    return request, option, None
+
+
+def record_operation(db, actor, key, payload_hash, version_id):
+    existing = db.get(OperationKey, (actor, "confirm", key))
+    if existing is None:
+        db.add(OperationKey(actor_id=actor, operation_scope="confirm", key=key,
+                            payload_fingerprint=payload_hash, result_id=version_id))
+
+
+def persist_version(db, actor, request, option, inputs, validation):
+    plan = Plan(client_id=actor)
+    db.add(plan)
+    db.flush()
+    version = PlanVersion(
+        plan_id=plan.id, version_no=1, source_option_id=option.id, status="active",
+        input_versions=inputs.versions.model_dump(mode="json"),
+    )
+    db.add(version)
+    db.flush()
+    for sequence, snapshot in enumerate(option.snapshot, start=1):
+        session = PlanSessionRow(
+            plan_version_id=version.id, sequence_no=sequence,
+            weekday=snapshot["weekday"], overhead_minutes=snapshot["overhead_minutes"],
+            estimated_total_minutes=snapshot["estimated_total_minutes"],
+        )
+        db.add(session)
+        db.flush()
+        for position_no, position in enumerate(snapshot["positions"], start=1):
+            db.add(PlanItem(
+                plan_session_id=session.id, position_no=position_no,
+                exercise_iri=position["exercise_iri"], display_name=position.get("display_name"),
+                slot_focus=position["slot_focus"], prescription=position["prescription"],
+                estimated_position_minutes=position["estimated_position_minutes"],
+            ))
+    db.add(PlanExecutionCheck(
+        plan_version_id=version.id, checked_input_versions=inputs.versions.model_dump(mode="json"),
+        result=validation.result, reason_codes=validation.reason_codes,
+        estimated_session_minutes=validation.estimated_session_minutes,
+    ))
+    plan.current_version_id = version.id
+    request.confirmed_option_id = option.id
+    return version
+
+
+def reject_existing_plan(db, actor):
+    if db.scalar(select(Plan.id).where(Plan.client_id == actor, Plan.current_version_id.is_not(None))):
+        raise ApiError(409, "PLAN_ALREADY_EXISTS", "У вас уже есть текущий план")
+
+
+@router.post("/{request_id}/confirm", status_code=201)
+def confirm_plan(
+    request_id: UUID, payload: ConfirmRequest, response: Response, db: DB, actor: Actor,
+    key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)],
+) -> PublicationResult:
+    payload_hash = fingerprint({"request_id": request_id, "option_id": payload.option_id})
+    request, option, accepted = confirmation(db, actor, request_id, payload.option_id, key, payload_hash)
+    if accepted:
+        db.rollback()
+        lock_client(db, actor)
+        _, _, accepted = confirmation(db, actor, request_id, payload.option_id, key, payload_hash)
+        record_operation(db, actor, key, payload_hash, accepted.plan_version_id)
+        db.commit()
+        response.status_code = 200
+        return accepted
+
+    reject_existing_plan(db, actor)
+    versions = request.input_versions.copy()
+    sessions = [PlanSession.model_validate(item) for item in option.snapshot]
+    db.rollback()
+    try:
+        inputs = load_validation_inputs(actor, sessions)
+    except ApiError as error:
+        if error.payload["error"]["code"] == "PROFILE_INCOMPLETE":
+            raise ApiError(409, "STALE_OPTIONS", "Анкета изменилась. Пересчитайте варианты") from error
+        raise
+    if inputs.versions.model_dump(mode="json") != versions:
+        raise ApiError(409, "STALE_OPTIONS", "Условия подбора изменились. Пересчитайте варианты")
+    validation = validate_saved_plan(inputs.context, sessions, inputs.catalog)
+    if validation.result != "passed":
+        raise ApiError(409, "OPTION_NOT_ELIGIBLE", "Вариант не прошёл итоговую проверку")
+
+    lock_client(db, actor)
+    request, option, accepted = confirmation(db, actor, request_id, payload.option_id, key, payload_hash)
+    if accepted:
+        record_operation(db, actor, key, payload_hash, accepted.plan_version_id)
+        db.commit()
+        response.status_code = 200
+        return accepted
+    reject_existing_plan(db, actor)
+    version = persist_version(db, actor, request, option, inputs, validation)
+    record_operation(db, actor, key, payload_hash, version.id)
+    result = published_result(db, version)
+    db.commit()
+    return result
