@@ -10,24 +10,23 @@
 test -e .env || cp .env.example .env
 ```
 
-Откройте `.env` и задайте непустые значения `POSTGRES_PASSWORD`, `TRAINING_DB_PASSWORD`, `SERVICE_KEY` и `DEMO_PASSWORD`. Для **нового** тома сгенерируйте их один раз и сохраните в `.env`. Если база уже запускалась, перенесите её прежние пароли в этот файл: новый `POSTGRES_PASSWORD` не откроет существующий том. Для паролей БД подходят hex-значения без URL-спецсимволов:
+Откройте `.env` и задайте непустые значения `POSTGRES_PASSWORD`, `TRAINING_DB_PASSWORD` и `SERVICE_KEY`. Учебный аккаунт уже указан: `DEMO_USERNAME=demo`, `DEMO_PASSWORD=demo123`. Для **нового** тома сгенерируйте секреты БД и сервисов один раз и сохраните в `.env`. Если база уже запускалась, перенесите её прежние пароли в этот файл: новый `POSTGRES_PASSWORD` не откроет существующий том. Для паролей БД подходят hex-значения без URL-спецсимволов:
 
 ```sh
 openssl rand -hex 20
 openssl rand -hex 20
 openssl rand -hex 32
-openssl rand -hex 16
 ```
 
-Перенесите результаты по порядку в четыре поля. `PLAN_CATALOG_SOURCE=synthetic` уже задан в примере и включает учебный каталог планов.
+Перенесите результаты по порядку в три пустых поля. `PLAN_CATALOG_SOURCE=synthetic` уже задан в примере и включает учебный каталог планов.
 
 Запустите приложение:
 
 ```sh
-docker compose up -d --build --wait && DEMO_PASSWORD="$(sed -n 's/^DEMO_PASSWORD=//p' .env | tr -d '\r')" docker compose exec -T -e DEMO_PASSWORD clients python -m backend.clients.seed
+docker compose up -d --build --wait && DEMO_USERNAME="$(sed -n 's/^DEMO_USERNAME=//p' .env | tr -d '\r')" DEMO_PASSWORD="$(sed -n 's/^DEMO_PASSWORD=//p' .env | tr -d '\r')" docker compose exec -T -e DEMO_USERNAME -e DEMO_PASSWORD clients python -m backend.clients.seed
 ```
 
-Откройте [http://127.0.0.1:5186/app/login](http://127.0.0.1:5186/app/login). Логин — `demo`, пароль — значение `DEMO_PASSWORD` из `.env`. Seed создаёт отсутствующий аккаунт; при повторном запуске пароль существующего пользователя сохраняется. Для другого учебного аккаунта добавьте `DEMO_USERNAME` в `.env` и передайте его аналогично.
+Откройте [http://127.0.0.1:5186/app/login](http://127.0.0.1:5186/app/login). Логин — `demo`, пароль — `demo123`. Seed создаёт отсутствующий аккаунт; при повторном запуске пароль существующего пользователя сохраняется. Если `demo` уже был создан с другим паролем, пароль `demo123` для него не включится автоматически.
 
 Сборщик `frontend-build` компилирует Vue в именованный том `frontend_dist`, а `gateway` раздаёт его только для чтения. Поэтому чистый первый запуск выполняется одной командой Compose и не зависит от локальных `node_modules` или `dist`.
 
