@@ -27,3 +27,7 @@ def form_options(request: Request):
         "equipment": catalog["equipment"],
         "limitations": catalog["limitations"],
     }
+
+from backend.training.current_plan import router as current_router
+
+app.include_router(current_router)

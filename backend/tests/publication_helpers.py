@@ -21,3 +21,12 @@ def confirm(client, result, index=0, key="confirm-1"):
         f"/api/v1/plans/requests/{result['request_id']}/confirm",
         headers={"Idempotency-Key": key}, json={"option_id": result["options"][index]["option_id"]},
     )
+
+
+def replace_catalog(data):
+    script = """
+import sys
+from pathlib import Path
+Path('backend/demo/fixtures.json').write_text(sys.argv[1])
+"""
+    compose("exec", "-T", "catalog", "python", "-c", script, json.dumps(data))

@@ -105,3 +105,19 @@ def test_confirmation_key_bound_to_request_and_option(signed_in, fixtures):
     failed = confirm(signed_in, b)
     assert failed.status_code == 409
     assert failed.json()["error"]["code"] == "IDEMPOTENCY_KEY_REUSED"
+
+
+def test_catalog_changed_before_publication(signed_in, fixtures):
+    import copy
+    from backend.tests.publication_helpers import replace_catalog
+
+    result = prepared(signed_in, fixtures)
+    changed = copy.deepcopy(fixtures)
+    changed["synthetic_catalog"]["catalog_version"] = "changed-before-confirm"
+    replace_catalog(changed)
+    try:
+        response = confirm(signed_in, result)
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "STALE_OPTIONS"
+    finally:
+        replace_catalog(fixtures)
