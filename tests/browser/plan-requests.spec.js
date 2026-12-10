@@ -47,6 +47,18 @@ test('различает проверку и исключение, сохран�
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
+test('переносит длинный IRI упражнения внутри карточки на мобильном экране', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const response = structuredClone(results.options_ready)
+  const exerciseIri = `https://example.test/${'unbroken-exercise-identifier-'.repeat(5)}`
+  response.options[0].sessions[0].positions[0].exercise_iri = exerciseIri
+  response.options[0].sessions[0].positions[0].display_name = null
+  await page.route('**/api/v1/plans/requests/*', (route) => route.fulfill({ json: response }))
+  await page.goto(`/app/plans/requests/${response.request_id}`)
+  await expect(page.getByText(exerciseIri)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
 test('показывает учебные варианты с различимым выбором на мобильном экране', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/app')

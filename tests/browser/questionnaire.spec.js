@@ -47,7 +47,7 @@ test('сохраняет анкету и открывает профиль', asy
   await page.getByLabel('Максимум минут на занятие').fill('35')
   await page.getByLabel('Оборудования нет').check()
   await page.getByLabel('Известных ограничений нет').check()
-  await expect(page.getByLabel('Известных ограничений нет').locator('..')).toHaveCSS('background-color', 'rgb(54, 69, 37)')
+  await expect(page.getByLabel('Известных ограничений нет').locator('..')).toHaveCSS('background-color', 'rgb(43, 53, 45)')
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.locator('body').evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(390)
   await expect(page.getByRole('button', { name: 'Завершить анкету' })).toBeVisible()
@@ -103,4 +103,29 @@ test('сохраняет анкету и открывает профиль', asy
   await page.getByRole('link', { name: 'Посмотреть профиль' }).click()
   await expect(page.getByText('Максимум на занятие: 35 минут')).toBeVisible()
   await expect(page.getByText(/Сейчас открыт черновик/)).toBeVisible()
+})
+
+test('переносит длинный IRI ограничения и различает контур поля ввода', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const questionnaire = '/api/v1/clients/me/questionnaire'
+  const limitationIri = 'https://example.test/very/long/limitation_identifier_that_should_wrap_on_a_mobile_screen'
+  const savedAnswers = { goal_code: 'lower_body_strength', experience_level: 'beginner', sessions_per_week: 2,
+    available_weekdays: [2, 5], max_session_minutes: 35, preferred_session_minutes: 25,
+    available_equipment_ids: [], limitations_status: 'declared', limitation_iris: [limitationIri] }
+  await page.route('**/api/v1/clients/me/questionnaire', (route) => route.fulfill({ json: {
+    status: 'completed', revision_id: 'revision-mobile', context_version: 'context-mobile', readiness: 'ready',
+    answers: savedAnswers,
+    profile_version: 'profile-mobile', profile: { training_level: 'beginner', profile_rule_version: 'v1',
+      explanation: 'По ответам анкеты', answers: savedAnswers },
+  } }))
+  await page.route('**/api/v1/plans/form-options', (route) => route.fulfill({ json: {
+    supported_goal_frequency_pairs: [{ goal_code: 'lower_body_strength', sessions_per_week: 2 }],
+    equipment: [], limitations: [{ id: limitationIri, label: limitationIri }],
+  } }))
+  await page.goto('/app/questionnaire')
+  const limitation = page.locator('fieldset label').filter({ hasText: limitationIri })
+  await expect(limitation).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  const borderColor = await page.getByLabel('Максимум минут на занятие').evaluate((element) => getComputedStyle(element).borderColor)
+  expect(borderColor).not.toBe('rgb(65, 74, 61)')
 })

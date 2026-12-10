@@ -152,7 +152,7 @@ onBeforeUnmount(() => { operation += 1 })
 .plan-reasons { margin: 0; padding-left: 1.25rem; color: var(--text-primary); overflow-wrap: anywhere; }
 .plan-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
 .plan-actions :is(a, button) { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: .5rem 1rem; border: 1px solid var(--accent); border-radius: .65rem; background: var(--accent); color: #18200f; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
-.plan-actions :is(a, button):hover { background: #d3f88a; }
+.plan-actions :is(a, button):hover { background: #b8c9a8; }
 .plan-actions button:disabled { cursor: wait; }
 .schedule { margin-top: 2.5rem; }
 .schedule-heading { margin-bottom: 1.25rem; }

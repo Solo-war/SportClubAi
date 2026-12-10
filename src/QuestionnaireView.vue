@@ -212,10 +212,10 @@ h1 { margin: 0; font-size: clamp(2.2rem, 6vw, 3.4rem); }
 .questionnaire-section > label { display: grid; gap: .4rem; }
 .questionnaire-section fieldset { display: flex; flex-wrap: wrap; gap: .5rem; }
 .questionnaire-section legend { margin-bottom: .35rem; }
-.questionnaire-section fieldset label { display: inline-flex; min-height: 2.5rem; align-items: center; gap: .5rem; max-width: 100%; margin: 0; padding: .45rem .75rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--surface-elevated); cursor: pointer; }
-.questionnaire-section fieldset label:has(input:checked) { border-color: var(--accent); background: #364525; color: var(--text-primary); }
+.questionnaire-section fieldset label { display: inline-flex; min-width: 0; min-height: 2.5rem; align-items: center; gap: .5rem; max-width: 100%; margin: 0; padding: .45rem .75rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--surface-elevated); cursor: pointer; overflow-wrap: anywhere; }
+.questionnaire-section fieldset label:has(input:checked) { border-color: var(--accent); background: #2b352d; color: var(--text-primary); }
 .questionnaire-section fieldset label:focus-within { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
-.questionnaire-section fieldset > div { display: flex; flex-wrap: wrap; gap: .5rem; flex-basis: 100%; }
+.questionnaire-section fieldset > div { display: flex; min-width: 0; flex-wrap: wrap; gap: .5rem; flex-basis: 100%; }
 .form-alert { margin: 0 0 1rem; padding: 1rem 1.25rem; border: 1px solid #9c554d; border-radius: var(--radius); background: #3b2322; }
 .form-alert p { margin: 0; }
 .form-alert ul { margin-bottom: 0; padding-left: 1.3rem; }

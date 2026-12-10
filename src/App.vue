@@ -10,12 +10,13 @@
   --surface-elevated: #222820;
   --text-primary: #f4f6f0;
   --text-muted: #a6b09f;
-  --accent: #c7f36b;
+  --accent: #a7bd91;
+  --field-border: #87917f;
   --border: #414a3d;
   --danger: #ff938a;
-  --success: #c7f36b;
+  --success: #a7bd91;
   --radius: 1rem;
-  --focus-ring: #c7f36b;
+  --focus-ring: #b7c9a7;
 }
 
 *,
@@ -97,7 +98,7 @@ body {
 .cabinet button {
   min-height: 2.75rem;
   padding: 0.4rem 0.75rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: 0.65rem;
 }
 
@@ -127,7 +128,7 @@ body {
 .cabinet button[type='submit'] {
   border-color: var(--accent);
   background: var(--accent);
-  color: #18200f;
+  color: #172019;
   font-weight: 700;
 }
 
@@ -136,7 +137,7 @@ body {
 }
 
 .cabinet button[type='submit']:hover:not(:disabled) {
-  background: #d3f88a;
+  background: #b8c9a8;
 }
 
 .cabinet button:disabled {

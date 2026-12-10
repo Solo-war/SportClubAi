@@ -14,7 +14,7 @@
 
 <style scoped>
 .welcome-page { min-height: 100vh; display: grid; align-items: center; }
-.welcome-panel { padding: clamp(2rem, 7vw, 4.5rem); border: 1px solid var(--border); border-radius: 1.5rem; background: radial-gradient(circle at 85% 12%, #344328 0, transparent 38%), var(--surface); }
+.welcome-panel { padding: clamp(2rem, 7vw, 4.5rem); border: 1px solid var(--border); border-radius: 1.5rem; background: radial-gradient(circle at 85% 12%, #2a352b 0, transparent 38%), var(--surface); }
 .eyebrow { color: var(--accent); font-size: .78rem; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
 h1 { margin: .4rem 0 1rem; font-size: clamp(2.7rem, 9vw, 5rem); }
 .welcome-copy { max-width: 32rem; color: var(--text-muted); font-size: clamp(1.05rem, 2.5vw, 1.3rem); }

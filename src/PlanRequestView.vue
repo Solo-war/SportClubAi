@@ -240,9 +240,10 @@ watch(() => route.params.requestId, (id) => {
 .option-level { color: var(--text-muted); }
 .result-option > div:not(.form-actions) { overflow-wrap: anywhere; }
 .result-option .form-actions { align-items: center; margin-top: auto; }
-.result-option button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: #18200f; font-weight: 750; }
+.result-option button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: #172019; font-weight: 750; }
 .result-option button[aria-pressed='false'] { border-color: var(--accent); color: var(--accent); }
-.result-option .sessions { display: grid; gap: .75rem; margin-block: .25rem; }
+.result-option .sessions { display: grid; min-width: 0; gap: .75rem; margin-block: .25rem; }
+.sessions li { min-width: 0; overflow-wrap: anywhere; }
 .sessions > li { padding: .8rem 1rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface-elevated); }
 .sessions ul { margin-top: .35rem; }
 .diagnostics { margin-block: 1rem; }
