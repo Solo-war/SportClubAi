@@ -7,7 +7,6 @@ from fastapi import Depends, Response
 
 from backend.common import ApiError, application, internal
 from backend.plan_contract import Candidate, CatalogEvaluation, EvaluateCandidatesRequest
-from backend.catalog.ontology import CatalogLoadError, load_snapshot
 
 app = application()
 FIXTURES = Path(__file__).parents[1] / "demo" / "fixtures.json"
@@ -22,6 +21,8 @@ async def catalog_lifespan(application):
     application.state.ontology = None
     application.state.ontology_error = None
     if os.environ.get("PLAN_CATALOG_SOURCE") != "synthetic":
+        from backend.catalog.ontology import CatalogLoadError, load_snapshot
+
         owl_path = Path(os.environ.get("OWL_PATH", DEFAULT_OWL_PATH))
         try:
             application.state.ontology = load_snapshot(owl_path)

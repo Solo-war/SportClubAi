@@ -2,6 +2,8 @@ x-backend: &backend
   build:
     context: .
     dockerfile: backend/Dockerfile
+    args:
+      INSTALL_ONTOLOGY: "false"
   environment: &service-env
     SERVICE_KEY: ${SERVICE_KEY:?Set SERVICE_KEY}
     PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://127.0.0.1:5186}
@@ -50,6 +52,11 @@ services:
         condition: service_healthy
   catalog:
     <<: *backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        INSTALL_ONTOLOGY: "true"
     environment:
       <<: *service-env
       PLAN_CATALOG_SOURCE: ${PLAN_CATALOG_SOURCE:-}
