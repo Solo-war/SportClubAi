@@ -8,6 +8,8 @@ test('мобильный каркас кабинета сохраняет фок
 
   await expect(page.getByRole('heading', { name: 'Вход в кабинет' })).toBeVisible()
   await expect(page.locator('main.cabinet')).toBeVisible()
+  await expect(page.locator('.auth-panel')).toBeVisible()
+  await expect(page.locator('.auth-panel')).toHaveCSS('background-color', 'rgb(26, 30, 25)')
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(17, 20, 16)')
 
   await page.keyboard.press('Tab')
@@ -28,11 +30,15 @@ test('сохраняет анкету и открывает профиль', asy
     'clients', 'python', '-m', 'backend.clients.seed',
   ])
   await page.goto('/')
+  await expect(page.locator('.welcome-panel')).toBeVisible()
   await page.getByRole('link', { name: 'Войти в кабинет' }).click()
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect(page.locator('.auth-panel')).toBeVisible()
   await page.getByLabel('Логин').fill(username)
   await page.getByLabel('Пароль').fill(process.env.DEMO_PASSWORD)
   await page.getByRole('button', { name: 'Войти' }).click()
   await expect(page.getByRole('heading', { name: 'Анкета' })).toBeVisible()
+  await expect(page.locator('.questionnaire-section')).toHaveCount(3)
   await page.getByLabel('Цель').selectOption('lower_body_strength')
   await page.getByLabel('Тренировочный опыт').selectOption('beginner')
   await page.getByLabel('Занятий в неделю').selectOption('2')
@@ -41,7 +47,20 @@ test('сохраняет анкету и открывает профиль', asy
   await page.getByLabel('Максимум минут на занятие').fill('35')
   await page.getByLabel('Оборудования нет').check()
   await page.getByLabel('Известных ограничений нет').check()
-  await page.getByRole('button', { name: 'Сохранить черновик' }).click()
+  await expect(page.getByLabel('Известных ограничений нет').locator('..')).toHaveCSS('background-color', 'rgb(54, 69, 37)')
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.locator('body').evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(390)
+  await expect(page.getByRole('button', { name: 'Завершить анкету' })).toBeVisible()
+  let releaseSave
+  const saveGate = new Promise((resolve) => { releaseSave = resolve })
+  await page.route('**/api/v1/clients/me/questionnaire', async (route) => {
+    if (route.request().method() === 'PUT') await saveGate
+    await route.continue()
+  }, { times: 1 })
+  const saveClick = page.getByRole('button', { name: 'Сохранить черновик' }).click()
+  await expect(page.getByRole('button', { name: 'Завершить анкету' })).toBeDisabled()
+  releaseSave()
+  await saveClick
   await expect(page.getByRole('status')).toHaveText('Черновик сохранён')
   await page.reload()
   await expect(page.getByLabel('Максимум минут на занятие')).toHaveValue('35')
@@ -68,6 +87,7 @@ test('сохраняет анкету и открывает профиль', asy
   }, { times: 1 })
   await page.getByRole('button', { name: 'Завершить анкету' }).click()
   await expect(page.getByRole('alert')).toHaveText('Справочник временно недоступен')
+  await expect(page.getByRole('alert')).toHaveCSS('background-color', 'rgb(59, 35, 34)')
   await expect(page.getByLabel('Максимум минут на занятие')).toHaveValue('35')
 
   const path = '/api/v1/clients/me/questionnaire'
