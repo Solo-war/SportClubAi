@@ -132,8 +132,10 @@ watch(() => route.params.requestId, (id) => {
 </script>
 
 <template>
-  <main class="cabinet">
+  <main class="cabinet request-page">
+    <p class="request-eyebrow">План тренировок</p>
     <h1>Варианты плана</h1>
+    <p class="request-intro">Сравните длительность и состав занятий перед подтверждением.</p>
     <p v-if="pending" role="status">{{ route.params.requestId ? 'Загружаем результат…' : 'Подбираем варианты…' }}</p>
     <div v-if="error" role="alert">
       <p>{{ error.message }}</p>
@@ -160,6 +162,7 @@ watch(() => route.params.requestId, (id) => {
           <li
             v-for="(diagnostic, index) in visibleDiagnostics()"
             :key="`${diagnostic.exercise_iri}-${diagnostic.code}-${index}`"
+            :class="diagnostic.status === 'excluded' ? 'diagnostic-excluded' : 'diagnostic-review'"
           >
             <strong>{{ diagnosticStatus(diagnostic.status) }}:</strong>
             {{ diagnosticExplanation(diagnostic) }}
@@ -176,11 +179,12 @@ watch(() => route.params.requestId, (id) => {
         <article
           v-for="option in result.options"
           :key="option.option_id"
-          class="form-panel"
+          class="form-panel result-option"
           :class="{ 'selected-option': selectedId === option.option_id }"
         >
+          <span class="option-label">Продолжительность занятия</span>
           <h2>{{ optionTitle(option) }}</h2>
-          <div>Уровень шаблона: {{ levels[option.template_level] }}</div>
+          <div class="option-level">Уровень шаблона: {{ levels[option.template_level] }}</div>
           <div v-if="option.explanation.preferred_session_minutes !== null">
             Отклонение от предпочтительной длительности за неделю:
             {{ option.explanation.total_preference_distance }} мин.
@@ -203,7 +207,7 @@ watch(() => route.params.requestId, (id) => {
           </div>
         </article>
       </div>
-      <div v-else class="form-panel">
+      <div v-else class="form-panel review-panel" :class="result.review.status === 'resolved' ? 'review-resolved' : 'review-open'">
         <p>{{ reasons[result.review.reason_code] ?? 'Подходящие варианты пока недоступны.' }}</p>
         <p>{{ result.review.status === 'resolved' ? 'Проверка завершена' : 'Передано сотруднику для проверки' }}</p>
         <RouterLink to="/app/questionnaire">Изменить условия анкеты</RouterLink>
@@ -221,11 +225,35 @@ watch(() => route.params.requestId, (id) => {
 </template>
 
 <style scoped>
+.request-page { width: min(100% - 2rem, 68rem); }
+.request-eyebrow, .option-label { color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.request-eyebrow { margin: 0 0 .75rem; }
+.request-intro { margin: -.25rem 0 1.75rem; color: var(--text-muted); }
 .result-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
   gap: 1rem;
 }
+
+.result-option { min-width: 0; align-content: start; }
+.result-option h2 { color: var(--text-primary); font-size: clamp(1.7rem, 3vw, 2.4rem); line-height: 1.12; }
+.option-level { color: var(--text-muted); }
+.result-option > div:not(.form-actions) { overflow-wrap: anywhere; }
+.result-option .form-actions { align-items: center; margin-top: auto; }
+.result-option button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: #18200f; font-weight: 750; }
+.result-option button[aria-pressed='false'] { border-color: var(--accent); color: var(--accent); }
+.result-option .sessions { display: grid; gap: .75rem; margin-block: .25rem; }
+.sessions > li { padding: .8rem 1rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface-elevated); }
+.sessions ul { margin-top: .35rem; }
+.diagnostics { margin-block: 1rem; }
+.diagnostics ul { display: grid; gap: .65rem; margin: 0; padding: 0; list-style: none; }
+.diagnostics li { padding: .75rem 1rem; border: 1px solid var(--border); border-left-width: 4px; border-radius: .65rem; background: var(--surface-elevated); overflow-wrap: anywhere; }
+.diagnostics code { white-space: normal; overflow-wrap: anywhere; }
+.diagnostic-excluded { border-color: var(--danger) !important; }
+.diagnostic-review { border-color: var(--accent) !important; }
+.review-panel { margin-block: 1rem; border-left: 4px solid var(--accent); }
+.review-panel p:nth-child(2) { color: var(--accent); font-weight: 700; }
+.review-resolved { border-left-color: var(--success); }
 
 .result-grid h2,
 .result-grid ul,
@@ -239,7 +267,8 @@ watch(() => route.params.requestId, (id) => {
 }
 
 .selected-option {
-  border-color: #1e6347;
-  background: #e7f4eb;
+  border-color: var(--accent);
+  background: var(--surface-elevated);
 }
+@media (max-width: 640px) { .request-page { width: min(100% - 1.25rem, 68rem); } .result-grid { grid-template-columns: 1fr; } }
 </style>

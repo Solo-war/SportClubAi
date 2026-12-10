@@ -4,6 +4,64 @@ import { readFileSync } from 'node:fs'
 const results = JSON.parse(readFileSync(new URL('../fixtures/plan-responses.json', import.meta.url)))
 const path = '/api/v1/plans/requests'
 
+test('выделяет выбранный вариант, сохраняет статус и складывает карточки на узком экране', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('**/api/v1/plans/requests/*', (route) => route.fulfill({ json: results.options_ready }))
+  await page.goto(`/app/plans/requests/${results.options_ready.request_id}`)
+  const first = page.locator('article').filter({ has: page.getByRole('heading', { name: 'Вариант на 25 минут' }) })
+  const second = page.locator('article').filter({ has: page.getByRole('heading', { name: 'Вариант на 35 минут' }) })
+  await expect(first.getByRole('button', { name: 'Выбрать' })).toHaveAttribute('aria-pressed', 'false')
+  await first.getByRole('button', { name: 'Выбрать' }).click()
+  await expect(first.getByRole('button', { name: 'Выбрать' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(second.getByRole('button', { name: 'Выбрать' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(first.getByRole('status')).toHaveText('Вариант выбран')
+  await expect(page.getByRole('button', { name: 'Подтвердить план' })).toBeVisible()
+  const visual = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll('.result-grid article')]
+    return cards.map((card) => ({
+      x: card.getBoundingClientRect().x,
+      y: card.getBoundingClientRect().y,
+      background: getComputedStyle(card).backgroundColor,
+      border: getComputedStyle(card).borderColor,
+    }))
+  })
+  expect(visual[1].y).toBeGreaterThan(visual[0].y)
+  expect(visual[0].background).not.toBe(visual[1].background)
+  expect(visual[0].border).not.toBe(visual[1].border)
+  expect(visual[0].background).toBe('rgb(34, 40, 32)')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('различает проверку и исключение, сохраняя длинные причины читаемыми', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const response = structuredClone(results.review_required)
+  response.diagnostics[0].code = 'CATALOG_DATA_INCOMPLETE'
+  response.diagnostics.push({ exercise_iri: 'urn:ai-trainer:fixture:exercise:long-identifier', status: 'excluded', code: 'KNOWN_CONTRAINDICATION', limitation_iri: 'https://example.test/very/long/limitation_identifier_that_should_wrap_on_a_mobile_screen' })
+  await page.route('**/api/v1/plans/requests/*', (route) => route.fulfill({ json: response }))
+  await page.goto(`/app/plans/requests/${response.request_id}`)
+  await expect(page.getByText('Передано сотруднику для проверки')).toBeVisible()
+  const diagnostics = page.locator('.diagnostics li')
+  await expect(diagnostics).toHaveCount(2)
+  const colors = await diagnostics.evaluateAll((items) => items.map((item) => getComputedStyle(item).borderColor))
+  expect(colors[0]).not.toBe(colors[1])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('показывает учебные варианты с различимым выбором на мобильном экране', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/app')
+  const cards = page.locator('.plan-card')
+  await cards.first().getByRole('button', { name: 'Выбрать вариант на 25 минут' }).click()
+  await expect(cards.first().getByRole('button')).toHaveAttribute('aria-pressed', 'true')
+  await expect(cards.nth(1).getByRole('button')).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('status')).toContainText('Выбран вариант на 25 минут')
+  const styles = await cards.evaluateAll((items) => items.map((item) => ({ y: item.getBoundingClientRect().y, background: getComputedStyle(item).backgroundColor })))
+  expect(styles[1].y).toBeGreaterThan(styles[0].y)
+  expect(styles[0].background).not.toBe(styles[1].background)
+  expect(styles[0].background).toBe('rgb(34, 40, 32)')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
 test('повторяет подбор с тем же ключом и восстанавливает варианты', async ({ page }) => {
   const keys = []
   await page.route('**/api/v1/plans/current', (route) => route.fulfill({ json: { current: null } }))

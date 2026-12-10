@@ -13,6 +13,7 @@ const selectedMinutes = ref(null)
 <template>
   <main class="plan-options" lang="ru" aria-labelledby="plan-options-title">
     <div class="plan-content">
+      <p class="plan-eyebrow">План тренировок</p>
       <h1 id="plan-options-title">Варианты плана</h1>
       <p class="plan-intro">Сравните учебные варианты по длительности одного занятия.</p>
 
@@ -23,6 +24,7 @@ const selectedMinutes = ref(null)
           class="plan-card"
           :class="{ 'plan-card--selected': selectedMinutes === option.minutes }"
         >
+          <span class="plan-card-label">Продолжительность занятия</span>
           <h2>{{ option.minutes }} минут</h2>
           <p>{{ option.exercise }}</p>
           <button
@@ -50,16 +52,18 @@ const selectedMinutes = ref(null)
   box-sizing: border-box;
   min-height: 100vh;
   padding: clamp(2.5rem, 8vw, 6rem) 1.25rem;
-  background: #f3f5ef;
-  color: #17241d;
-  font-family: system-ui, sans-serif;
+  background: var(--page-bg);
+  color: var(--text-primary);
   line-height: 1.5;
 }
 
 .plan-content {
-  max-width: 46rem;
+  max-width: 58rem;
   margin-inline: auto;
 }
+
+.plan-eyebrow, .plan-card-label { color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.plan-eyebrow { margin: 0 0 .75rem; }
 
 h1 {
   margin: 0;
@@ -69,7 +73,7 @@ h1 {
 
 .plan-intro {
   margin: 0.75rem 0 2rem;
-  color: #46564d;
+  color: var(--text-muted);
 }
 
 .plan-grid {
@@ -79,33 +83,40 @@ h1 {
 }
 
 .plan-card {
-  padding: 1.5rem;
-  border: 2px solid #d5dfd6;
-  border-radius: 1rem;
-  background: #fff;
+  display: grid;
+  align-content: start;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 1.25rem 3rem rgb(0 0 0 / 18%);
 }
 
 .plan-card--selected {
-  border-color: #1e6347;
-  background: #e7f4eb;
+  border-color: var(--accent);
+  background: var(--surface-elevated);
 }
 
 h2 {
-  margin: 0;
-  font-size: 1.75rem;
+  margin: .65rem 0 0;
+  color: var(--text-primary);
+  font-size: clamp(2rem, 4vw, 3rem);
+  line-height: 1.1;
 }
 
 .plan-card p {
-  margin: 0.5rem 0 1.5rem;
+  margin: 0.75rem 0 1.5rem;
+  color: var(--text-muted);
 }
 
 button {
+  justify-self: start;
   min-height: 2.75rem;
-  padding: 0.5rem 1rem;
-  border: 1px solid #1e6347;
-  border-radius: 0.5rem;
-  background: #fff;
-  color: #184d38;
+  padding: 0.5rem 1.25rem;
+  border: 1px solid var(--accent);
+  border-radius: .65rem;
+  background: transparent;
+  color: var(--accent);
   font: inherit;
   font-weight: 650;
   cursor: pointer;
@@ -113,19 +124,19 @@ button {
 
 button:hover,
 button[aria-pressed='true'] {
-  background: #1e6347;
-  color: #fff;
+  background: var(--accent);
+  color: #18200f;
 }
 
 button:focus-visible {
-  outline: 2px solid #184d38;
+  outline: 3px solid var(--focus-ring);
   outline-offset: 3px;
 }
 
 .plan-status {
   min-height: 1.5em;
   margin: 1.25rem 0 0;
-  color: #184d38;
+  color: var(--success);
   font-weight: 650;
 }
 
@@ -133,5 +144,7 @@ button:focus-visible {
   .plan-grid {
     grid-template-columns: 1fr;
   }
+  .plan-card { min-width: 0; }
+  button { width: 100%; justify-self: stretch; }
 }
 </style>
