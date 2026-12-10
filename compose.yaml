@@ -19,6 +19,19 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+  training-db-init:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: db
+      PGUSER: clients
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD:?Set TRAINING_DB_PASSWORD}
+    volumes:
+      - ./infra/postgres/init-training.sh:/init-training.sh:ro
+    command: sh /init-training.sh
+    depends_on:
+      db:
+        condition: service_healthy
   clients:
     <<: *backend
     environment:
@@ -37,6 +50,9 @@ services:
         condition: service_healthy
   catalog:
     <<: *backend
+    environment:
+      <<: *service-env
+      PLAN_CATALOG_SOURCE: ${PLAN_CATALOG_SOURCE:-}
     command: uvicorn backend.catalog.main:app --host 0.0.0.0
   training:
     <<: *backend
@@ -44,10 +60,20 @@ services:
       <<: *service-env
       CLIENTS_URL: http://clients:8000
       CATALOG_URL: http://catalog:8000
-    command: uvicorn backend.training.main:app --host 0.0.0.0
+      TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD:?Set TRAINING_DB_PASSWORD}
+    command: sh -c 'alembic -c backend/training/alembic.ini upgrade head && exec uvicorn backend.training.main:app --host 0.0.0.0'
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
     depends_on:
-      - catalog
-      - clients
+      training-db-init:
+        condition: service_completed_successfully
+      catalog:
+        condition: service_started
+      clients:
+        condition: service_healthy
   gateway:
     image: nginx:latest
     ports:

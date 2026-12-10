@@ -1,29 +1,13 @@
-import os
-
-import httpx
 from fastapi import Request
 
 from backend.catalog.client import references
 from backend.catalog.main import demo_data
-from backend.common import ApiError, COOKIE, application, internal_headers
+from backend.common import application
+from backend.training.clients import check_session
+from backend.training.plan_requests import router
 
 app = application()
-
-
-def check_session(request):
-    token = request.cookies.get(COOKIE)
-    if not token:
-        raise ApiError(401, "UNAUTHENTICATED", "Войдите в кабинет")
-    try:
-        result = httpx.get(os.environ["CLIENTS_URL"] + "/internal/v1/auth/session",
-                           headers=internal_headers(), cookies={COOKIE: token}, timeout=3)
-        if result.status_code == 401:
-            raise ApiError(401, "UNAUTHENTICATED", "Войдите в кабинет")
-        if result.status_code == 403:
-            raise ApiError(403, "FORBIDDEN", "Нет доступа")
-        result.raise_for_status()
-    except httpx.HTTPError as error:
-        raise ApiError(503, "PROFILE_SERVICE_UNAVAILABLE", "Сервис клиентов временно недоступен") from error
+app.include_router(router)
 
 
 @app.get("/api/v1/plans/form-options")
