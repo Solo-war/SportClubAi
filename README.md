@@ -1,38 +1,42 @@
 # SportClubAI
 
-This template should help get you started developing with Vue 3 in Vite.
+Учебный клиентский кабинет на Vue и сервисы FastAPI. Первый серверный сценарий включает вход, черновик анкеты и тренировочный профиль.
 
-## Recommended IDE Setup
+## Локальный запуск
 
-[VS Code](https://code.visualstudio.com/) + [Vue (Official)](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur).
-
-## Recommended Browser Setup
-
-- Chromium-based browsers (Chrome, Edge, Brave, etc.):
-  - [Vue.js devtools](https://chromewebstore.google.com/detail/vuejs-devtools/nhdogjmejiglipccpnnnanhbledajbpd)
-  - [Turn on Custom Object Formatter in Chrome DevTools](http://bit.ly/object-formatters)
-- Firefox:
-  - [Vue.js devtools](https://addons.mozilla.org/en-US/firefox/addon/vue-js-devtools/)
-  - [Turn on Custom Object Formatter in Firefox DevTools](https://fxdx.dev/firefox-devtools-custom-object-formatters/)
-
-## Customize configuration
-
-See [Vite Configuration Reference](https://vite.dev/config/).
-
-## Project Setup
+Из корня репозитория выполните:
 
 ```sh
-npm install
-```
-
-### Compile and Hot-Reload for Development
-
-```sh
-npm run dev
-```
-
-### Compile and Minify for Production
-
-```sh
+npm ci
 npm run build
+export POSTGRES_PASSWORD="$(openssl rand -hex 20)"
+export SERVICE_KEY="$(openssl rand -hex 32)"
+export DEMO_PASSWORD="$(openssl rand -hex 16)"
+docker compose up -d --build --wait
+docker compose exec -T -e DEMO_PASSWORD clients python -m backend.clients.seed
 ```
+
+Откройте [http://127.0.0.1:5186/app/login](http://127.0.0.1:5186/app/login). Логин — `demo`, пароль — значение `DEMO_PASSWORD`. Запишите значения переменных для следующих запусков с тем же томом PostgreSQL. Скрипт засева создаёт отсутствующий аккаунт и сохраняет пароль существующего. Для другого учебного аккаунта передайте также `DEMO_USERNAME`.
+
+Для разработки можно указать `PUBLIC_ORIGIN=http://127.0.0.1:5186,http://localhost:5173` при запуске Compose и открыть URL, который выводит `npm run dev`. Если Vite выбрал другой порт, укажите его origin. Для HTTPS за внешним прокси задайте точный `PUBLIC_ORIGIN` и `COOKIE_SECURE=true`.
+
+На `/app` доступны учебные карточки выбора плана. Справочник анкеты основан на проекции учебных фикстур `S01`, `S05`, `S06` и `S18` в `backend/demo/fixtures.json`.
+
+## Проверка
+
+Используйте отдельный Compose-проект с отдельным томом. Сборка Vue должна быть готова до запуска Nginx.
+
+```sh
+export TEST_COMPOSE_PROJECT=sportclubai-questionnaire-test
+export WEB_PORT=5188
+export TEST_ORIGIN=http://127.0.0.1:5188
+export PUBLIC_ORIGIN="$TEST_ORIGIN"
+docker compose -p "$TEST_COMPOSE_PROJECT" up -d --build --wait
+python -m pip install './backend[test]'
+python -m pytest backend/tests -q
+npx playwright install chromium
+npx playwright test
+docker compose -p "$TEST_COMPOSE_PROJECT" down
+```
+
+Тесты создают отдельные учётные записи в тестовом томе. Для установленного Chromium можно задать `CHROMIUM_PATH`. API-тесты проверяют вход, справочники, валидацию, ревизии и конкурентное сохранение. Браузерный сценарий проходит реальный путь через Nginx, FastAPI и PostgreSQL.

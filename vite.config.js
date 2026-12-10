@@ -6,6 +6,9 @@ import vueDevTools from 'vite-plugin-vue-devtools'
 
 // https://vite.dev/config/
 export default defineConfig({
+  server: {
+    proxy: { '/api': process.env.SPORTCLUB_API_ORIGIN ?? 'http://127.0.0.1:5186' },
+  },
   plugins: [
     vue(),
     vueDevTools(),

@@ -1,0 +1,19 @@
+export async function api(path, { method = 'GET', body } = {}) {
+  const response = await fetch('/api/v1' + path, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: 'no-store',
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok || data === null) {
+    throw Object.assign(new Error(data?.error?.message ?? 'Сервис временно недоступен'), {
+      status: response.status,
+      code: data?.error?.code,
+      fields: data?.error?.field_errors ?? [],
+    })
+  }
+  return data
+}
+
+export const questionnairePath = '/clients/me/questionnaire'
