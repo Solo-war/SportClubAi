@@ -18,6 +18,8 @@
 - Research mappings in docs/ontology/external-catalog-candidates.json are unapproved; do not load them into production.
 - Client and wearable statements are observations or declarations, never confirmation of medical suitability.
 - The client is an allowed positive source for self-reported restriction facts and an explicit "no known restrictions" declaration. This declaration is scoped to the client's own report and is not clinical clearance; it never overrides known OWL contraindications.
+- Questionnaire limitation state is exactly one of `declared`, `none_confirmed`, or `unknown`. `unknown` blocks plan confirmation until the client clarifies. A client declaration is not replaced by wearable activity.
+- Wearable/app activity is history only; it is not a club visit and cannot establish exercise suitability. A club visit requires staff confirmation in its owning feature.
 - Make the effective catalog version a digest of OWL bytes, approved supplement revision and evaluation policy revision. Published snapshots keep their historical version.
 - A dependency failure returns 503; it must not become no_options or create a review task.
 
@@ -78,6 +80,7 @@ For each task, run the named test command immediately after writing the test (ex
 **Interfaces:** position_diagnostic(context, slot, candidate, iri) -> Diagnostic | None remains shared by generation and validate_saved_plan. Reuse existing stable reason codes.
 
 - [ ] Write test_known_conflict_precedes_evidence, test_catalog_missing_equipment, test_declared_limitation_without_scope_evidence_needs_review, test_self_reported_none_not_medical_approval, test_exclusion_explanation_contains_limitation_iri in backend/tests/test_ontology_admission.py.
+- [ ] Include test_unknown_limitations_blocks_generation_and_confirmation and assert the user must clarify `unknown` before a plan can be confirmed.
 - [ ] Run tests for RED. Review existing tests for assumptions that synthetic catalog is the default.
 - [ ] Adjust only the admission policy required by real OWL facts. In particular, null contraindication/equipment metadata stays unknown; a known IRI intersection is excluded before considering scope evidence. An authenticated client's explicit `none_confirmed` declaration supplies profile-scope evidence for their own context. A declared limitation is accepted as a restriction immediately; allowing exercises despite it requires explicit coverage evidence. Neither declaration is medical clearance.
 - [ ] Run tests for GREEN; commit.
@@ -104,6 +107,7 @@ For each task, run the named test command immediately after writing the test (ex
 **Interfaces:** No new public contract.
 
 - [ ] Run OWL/Pellet checks separately from catalog/fixture tests and separately from API/DB/Vue tests, as AGENTS.md requires.
+- [ ] Assert imported activity cannot change limitations_status, pass a candidate, or create a confirmed club visit; visit confirmation remains a staff-owned action.
 - [ ] Run S03/S04/S07/S08/S09/S16/S17 plus existing S01/S02 under explicit synthetic fixture mode; add an OWL-backed end-to-end case for real known conflict, unknown evidence, manual task, and current-plan revalidation. Assert zero known-conflict or unverified publications.
 - [ ] Run full backend suite, Playwright, Vue build and Compose config. Record versions of Java, Owlready2 and OWL digest in the results; commit documentation and any compatibility fixes.
 

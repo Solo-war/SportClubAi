@@ -14,9 +14,11 @@
 
 - Imported steps, workouts, heart rate or sleep are observations, not proof of absence of a limitation or fitness for an exercise.
 - User-declared limitations are known restrictions for exclusion. A blank answer is unknown; explicit none_confirmed is a declaration with source client.
+- Questionnaire has exactly three limitation states: `declared`, `none_confirmed`, `unknown`. `unknown` blocks plan confirmation and prompts the client to clarify.
 - The client is a positive source for their own self-reported limitations and explicit absence of known limitations. Preserve the declaration as self-report, not clinical clearance. An authorized trainer may add a separately attributed assessment; an automated online trainer may propose a flag or review task only.
 - Client consent is specific to imported data types and revocable. Keep original source, source record ID, observed_at, imported_at and revision; never silently replace the client's declaration.
 - Do not use deprecated Google Fit APIs or unofficial Zepp/Mi Fitness private endpoints.
+- Wearable/app sessions contribute to activity history only. They are not confirmed club attendance; attendance requires the existing staff-confirmed visit flow. They cannot establish exercise suitability.
 
 ## Review Focus
 
@@ -32,8 +34,8 @@
 
 | Source | Supported initial route | Meaning |
 |---|---|---|
-| Client | Existing questionnaire and an explicit amendment | Positive source for their own restriction facts or explicit `none_confirmed` self-report; never a clinical guarantee |
-| Human trainer/authorized reviewer | Authenticated staff decision with audit trail | Separately attributed professional assessment within granted scope, never overriding known OWL conflict |
+| Client | Existing questionnaire and an explicit amendment | Positive source for their own restriction facts or explicit `none_confirmed` self-report; `unknown` requires clarification before plan confirmation |
+| Human trainer/authorized reviewer | Authenticated staff decision with audit trail | Separately attributed assessment and confirmation of club visit within granted scope, never overriding known OWL conflict |
 | Automated online trainer | Advisory proposal only | Review request or explanation |
 | Mi Fitness | Health Connect if that installation writes the requested record type; alternatively user-initiated official data export | Activity observation |
 | Zepp Life | Health Connect only if that installation writes data there; otherwise user export after a format sample is inspected | Activity observation |
@@ -64,14 +66,14 @@ For each task, run its tests after writing them (expected FAIL for missing behav
 **Interfaces:** Existing authenticated questionnaire records client self-report. A new staff API is needed only for a separately attributed trainer assessment. Training continues using its current internal plan-context route.
 
 - [ ] Write test_client_none_confirmed_is_self_report, test_client_limitation_is_restriction, test_activity_not_clearance, test_owl_conflict_cannot_be_overridden, test_stale_review_decision and test_no_cross_client_write; run for RED.
-- [ ] Ensure questionnaire provenance records actor=client and source=self_report. A client `none_confirmed` answer supplies `profile_scope=none_confirmed` for the client's own plan context, while a declared limitation becomes an active restriction and requires scope evidence before a candidate can pass. Automated online trainer outputs can create review proposals only. Preserve known OWL conflict priority. Run tests for GREEN; commit.
+- [ ] Ensure questionnaire provenance records actor=client and source=self_report. The three states are `declared`, `none_confirmed`, `unknown`; `unknown` blocks plan confirmation and asks for clarification. A client `none_confirmed` answer supplies `profile_scope=none_confirmed` for the client's own plan context, while a declared limitation becomes an active restriction and requires scope evidence before a candidate can pass. Automated online trainer outputs can create review proposals only. Preserve known OWL conflict priority. Run tests for GREEN; commit.
 
 ### Task 3: Android Health Connect activity import
 
 **Interfaces:** Native Android reader asks only for approved record permissions; clients import API accepts source type, source record ID, data type, measurement/time and data origin. No medical approval fields are accepted.
 
 - [ ] Before implementation, create the Android shell per the architecture and choose exact data types from a consent screen specification. Start with ExerciseSession and Steps; add HeartRate only if a concrete product use is approved.
-- [ ] Write native tests for denied/revoked permission, unavailable provider and duplicate sync; API tests for test_permission_revoked, test_duplicate_source_record and rejection of clearance fields. Run for RED.
+- [ ] Write native tests for denied/revoked permission, unavailable provider and duplicate sync; API tests for test_permission_revoked, test_duplicate_source_record, rejection of clearance fields, and proof that imported activity cannot create a club visit. Run for RED.
 - [ ] Implement Health Connect native access and bounded import; deduplicate by client/source/type/source record ID. Surface source and sync status to the client. Run for GREEN; commit.
 
 ### Task 4: Vendor export import only with real samples
