@@ -13,21 +13,28 @@ FIXTURES = Path(__file__).parents[1] / "demo" / "fixtures.json"
 DEFAULT_OWL_PATH = (
     Path(__file__).parents[2] / "AI_Trainer_Implementation_Context_Consolidated" / "ontology" / "sports_club_ai_v2_2.owl"
 )
-REAL_CATALOG_AVAILABLE = False
+DEFAULT_SUPPLEMENT_PATH = Path(__file__).parent / "data" / "supplement.json"
 
 
 @asynccontextmanager
 async def catalog_lifespan(application):
     application.state.ontology = None
     application.state.ontology_error = None
+    application.state.supplement = None
+    application.state.supplement_error = None
     if os.environ.get("PLAN_CATALOG_SOURCE") != "synthetic":
         from backend.catalog.ontology import CatalogLoadError, load_snapshot
+        from backend.catalog.supplement import SupplementError, load_supplement
 
         owl_path = Path(os.environ.get("OWL_PATH", DEFAULT_OWL_PATH))
+        supplement_path = Path(os.environ.get("CATALOG_SUPPLEMENT_PATH", DEFAULT_SUPPLEMENT_PATH))
         try:
             application.state.ontology = load_snapshot(owl_path)
+            application.state.supplement = load_supplement(supplement_path, application.state.ontology)
         except CatalogLoadError as error:
             application.state.ontology_error = error
+        except SupplementError as error:
+            application.state.supplement_error = error
     yield
 
 
@@ -43,37 +50,67 @@ def ready(response: Response):
     if os.environ.get("PLAN_CATALOG_SOURCE") == "synthetic":
         return {"status": "ready", "source": "synthetic"}
     ontology = getattr(app.state, "ontology", None)
-    if ontology is None or getattr(app.state, "ontology_error", None) is not None or not REAL_CATALOG_AVAILABLE:
+    supplement = getattr(app.state, "supplement", None)
+    if ontology is None or getattr(app.state, "ontology_error", None) is not None:
         response.status_code = 503
         return {"status": "not_ready", "reason": "ONTOLOGY_UNAVAILABLE"}
-    return {"status": "ready", "ontology_version": ontology.ontology_version}
+    if supplement is None or getattr(app.state, "supplement_error", None) is not None:
+        response.status_code = 503
+        return {"status": "not_ready", "reason": "SUPPLEMENT_UNAVAILABLE"}
+    from backend.catalog.supplement import catalog_version
+
+    return {
+        "status": "ready",
+        "ontology_version": ontology.ontology_version,
+        "catalog_version": catalog_version(ontology, supplement),
+    }
 
 
 @app.get("/internal/v1/catalog/form-references", dependencies=[Depends(internal)])
 def form_references():
-    catalog = demo_data()["synthetic_catalog"]
-    references = catalog["form_references"]
-    limitation_labels = {"http://www.example.org/sports-club-ai#KneeInjury": "Травма колена"}
-    return {
-        "catalog_version": catalog["catalog_version"],
-        "limitation_iris": references["limitation_iris"],
-        "equipment_ids": references["equipment_ids"],
-        "limitations": [{"id": iri, "label": limitation_labels.get(iri, iri)}
-                        for iri in references["limitation_iris"]],
-        "equipment": [{"id": item, "label": item} for item in references["equipment_ids"]],
-    }
+    if os.environ.get("PLAN_CATALOG_SOURCE") == "synthetic":
+        catalog = demo_data()["synthetic_catalog"]
+        references = catalog["form_references"]
+        limitation_labels = {"http://www.example.org/sports-club-ai#KneeInjury": "Травма колена"}
+        return {
+            "catalog_version": catalog["catalog_version"],
+            "limitation_iris": references["limitation_iris"],
+            "equipment_ids": references["equipment_ids"],
+            "limitations": [{"id": iri, "label": limitation_labels.get(iri, iri)}
+                            for iri in references["limitation_iris"]],
+            "equipment": [{"id": item, "label": item} for item in references["equipment_ids"]],
+        }
+    ontology, supplement = _loaded_catalog()
+    from backend.catalog.supplement import form_references as build_form_references
+
+    return build_form_references(ontology, supplement)
 
 
 @app.post("/internal/v1/catalog/evaluate-candidates", dependencies=[Depends(internal)])
 def evaluate_candidates(request: EvaluateCandidatesRequest) -> CatalogEvaluation:
-    if os.environ.get("PLAN_CATALOG_SOURCE") != "synthetic":
-        raise ApiError(503, "CATALOG_UNAVAILABLE", "Источник данных подбора временно недоступен")
-    catalog = demo_data()["synthetic_catalog"]
-    entries = {item["exercise_iri"]: item for item in catalog["entries"]}
-    requested = list(dict.fromkeys(request.exercise_iris))
-    return CatalogEvaluation(
-        catalog_version=catalog["catalog_version"],
-        source=catalog["source"],
-        candidates=[Candidate.model_validate(entries[iri]) for iri in requested if iri in entries],
-        unknown_iris=[iri for iri in requested if iri not in entries],
-    )
+    if os.environ.get("PLAN_CATALOG_SOURCE") == "synthetic":
+        catalog = demo_data()["synthetic_catalog"]
+        entries = {item["exercise_iri"]: item for item in catalog["entries"]}
+        requested = list(dict.fromkeys(request.exercise_iris))
+        return CatalogEvaluation(
+            catalog_version=catalog["catalog_version"],
+            source=catalog["source"],
+            candidates=[Candidate.model_validate(entries[iri]) for iri in requested if iri in entries],
+            unknown_iris=[iri for iri in requested if iri not in entries],
+        )
+    ontology, supplement = _loaded_catalog()
+    from backend.catalog.supplement import SupplementError, evaluate
+
+    try:
+        return evaluate(request, ontology, supplement)
+    except SupplementError as error:
+        raise ApiError(422, "UNKNOWN_LIMITATION_IRI", "Запрос содержит неизвестное ограничение") from error
+
+
+def _loaded_catalog():
+    ontology = getattr(app.state, "ontology", None)
+    supplement = getattr(app.state, "supplement", None)
+    if (ontology is None or supplement is None or getattr(app.state, "ontology_error", None) is not None
+            or getattr(app.state, "supplement_error", None) is not None):
+        raise ApiError(503, "CATALOG_UNAVAILABLE", "Каталог временно недоступен")
+    return ontology, supplement
