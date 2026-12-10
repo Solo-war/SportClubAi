@@ -2,6 +2,24 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 
+test('мобильный каркас кабинета сохраняет фокус и помещается на экране', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/app/login')
+
+  await expect(page.getByRole('heading', { name: 'Вход в кабинет' })).toBeVisible()
+  await expect(page.locator('main.cabinet')).toBeVisible()
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(17, 20, 16)')
+
+  await page.keyboard.press('Tab')
+  await expect(page.getByLabel('Логин')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByLabel('Пароль')).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Войти' })).toBeEnabled()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Войти' })).toBeFocused()
+  expect(await page.locator('body').evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
 test('сохраняет анкету и открывает профиль', async ({ page }) => {
   const username = `browser-${randomUUID()}`
   execFileSync('docker', [
