@@ -16,6 +16,17 @@ const blockedMessages = {
   REVALIDATION_REQUIRED: 'Условия изменились. Проверьте план перед выполнением.',
   PLAN_PAUSED: 'План приостановлен. Обнаружен конфликт, требуется пересмотр.',
 }
+const validationReasons = {
+  KNOWN_CONTRAINDICATION: 'Обнаружено совпадение с ограничением клиента.',
+  LIMITATION_EVIDENCE_MISSING: 'Недостаточно сведений, чтобы проверить ограничения.',
+  CATALOG_NOT_VERIFIED: 'Сведения об упражнении требуют проверки.',
+  CATALOG_DATA_INCOMPLETE: 'В каталоге не хватает сведений об упражнении.',
+  EQUIPMENT_UNAVAILABLE: 'Для плана требуется недоступное оборудование.',
+  GOAL_MISMATCH: 'Упражнение не соответствует цели плана.',
+  SESSION_TIME_LIMIT_EXCEEDED: 'Занятие превышает выбранный лимит времени.',
+  INVALID_SCHEDULE: 'Расписание больше не соответствует анкете.',
+  EMPTY_PLAN: 'В плане отсутствуют позиции.',
+}
 const statuses = { active: 'Активный', paused: 'Приостановлен', superseded: 'Заменён' }
 
 async function run(action) {
@@ -72,6 +83,11 @@ onBeforeUnmount(() => { operation += 1 })
       <p v-if="plan.execution_allowed" role="status">План доступен к выполнению</p>
       <div v-else class="form-panel">
         <p>{{ blockedMessages[plan.blocked_reason] ?? 'Для выполнения плана требуется проверка.' }}</p>
+        <ul v-if="plan.reason_codes?.length">
+          <li v-for="(code, index) in plan.reason_codes" :key="`${code}-${index}`">
+            {{ validationReasons[code] ?? code }}
+          </li>
+        </ul>
         <RouterLink v-if="['PROFILE_INCOMPLETE', 'PLAN_PAUSED'].includes(plan.blocked_reason)" to="/app/questionnaire">Уточнить анкету</RouterLink>
         <button v-else-if="plan.blocked_reason === 'CHECK_UNAVAILABLE'" type="button" :disabled="pending" @click="load">Повторить загрузку</button>
         <button v-else type="button" :disabled="pending" @click="revalidate">Проверить план</button>

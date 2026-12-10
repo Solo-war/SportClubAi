@@ -33,6 +33,30 @@ function optionTitle(option) {
   return `Вариант на ${min === max ? min : `${min}–${max}`} минут`
 }
 
+function limitationLabel(iri) {
+  const fragment = iri?.split(/[\/#]/).filter(Boolean).pop() ?? ''
+  return fragment.replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, '$1 $2')
+}
+
+function diagnosticStatus(status) {
+  return status === 'excluded' ? 'Исключено' : 'Нужна проверка'
+}
+
+function visibleDiagnostics() {
+  return (result.value?.diagnostics ?? []).filter((diagnostic) => (
+    result.value.options.length > 0
+    || diagnostic.code !== result.value.review?.reason_code
+    || (diagnostic.code === 'KNOWN_CONTRAINDICATION' && diagnostic.limitation_iri)
+  ))
+}
+
+function diagnosticExplanation(diagnostic) {
+  if (diagnostic.code === result.value?.review?.reason_code && diagnostic.limitation_iri) {
+    return `Совпадение с ограничением ${limitationLabel(diagnostic.limitation_iri)} (${diagnostic.limitation_iri}).`
+  }
+  return reasons[diagnostic.code] ?? 'Для позиции нужна дополнительная проверка.'
+}
+
 async function act(action) {
   const current = ++operation
   pending.value = true
@@ -130,6 +154,24 @@ watch(() => route.params.requestId, (id) => {
 
     <template v-if="result">
       <p v-if="result.confirmation"><RouterLink to="/app/plans/current">План подтверждён. Открыть текущий план</RouterLink></p>
+      <section v-if="visibleDiagnostics().length" class="form-panel diagnostics" aria-label="Причины проверки вариантов">
+        <h2>Проверка вариантов</h2>
+        <ul>
+          <li
+            v-for="(diagnostic, index) in visibleDiagnostics()"
+            :key="`${diagnostic.exercise_iri}-${diagnostic.code}-${index}`"
+          >
+            <strong>{{ diagnosticStatus(diagnostic.status) }}:</strong>
+            {{ diagnosticExplanation(diagnostic) }}
+            <span v-if="diagnostic.limitation_iri">
+              <template v-if="diagnostic.code !== result.review?.reason_code">
+                Ограничение: {{ limitationLabel(diagnostic.limitation_iri) }}
+                (<code>{{ diagnostic.limitation_iri }}</code>).
+              </template>
+            </span>
+          </li>
+        </ul>
+      </section>
       <div v-if="result.options.length" class="result-grid">
         <article
           v-for="option in result.options"

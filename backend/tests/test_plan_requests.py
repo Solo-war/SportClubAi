@@ -99,6 +99,33 @@ def test_s04_exact_and_new_key(signed_in, fixtures):
     assert get_counts(a["request_id"]) == [2, 1, 2]
 
 
+def test_known_conflict_diagnostics_include_limitation_iri_and_dedupe_review(signed_in, fixtures):
+    import copy
+    from backend.tests.publication_helpers import replace_catalog
+
+    iri = "http://www.example.org/sports-club-ai#KneeInjury"
+    changed = copy.deepcopy(fixtures)
+    changed["synthetic_catalog"]["catalog_version"] = "demo-synthetic-known-conflict"
+    for candidate in changed["synthetic_catalog"]["entries"]:
+        candidate["known_contraindication_iris"] = [iri]
+    replace_catalog(changed)
+    try:
+        complete(signed_in, fixtures, limitations_status="declared", limitation_iris=[iri])
+        first = generate(signed_in, "conflict-one")
+        second = generate(signed_in, "conflict-two")
+        assert first.status_code == second.status_code == 201
+        result = first.json()
+        assert result["options"] == []
+        assert any(
+            item["code"] == "KNOWN_CONTRAINDICATION" and item["limitation_iri"] == iri
+            for item in result["diagnostics"]
+        )
+        assert result["review"]["status"] == "open"
+        assert second.json()["review"]["review_request_id"] == result["review"]["review_request_id"]
+    finally:
+        replace_catalog(fixtures)
+
+
 def test_s06_incomplete(signed_in, fixtures):
     completed = complete(signed_in, fixtures)
     draft = save(signed_in, {"limitations_status": "unknown"}, "draft").json()
