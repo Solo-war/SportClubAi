@@ -92,6 +92,28 @@ def test_s17_conflict_pauses_current_version(signed_in, fixtures):
         replace_catalog(fixtures)
 
 
+def test_revoked_scope_evidence_blocks_current_plan(signed_in, fixtures):
+    import copy
+    from backend.tests.publication_helpers import replace_catalog
+
+    result = published(signed_in, fixtures)
+    changed = copy.deepcopy(fixtures)
+    changed["synthetic_catalog"]["catalog_version"] = "demo-synthetic-2-revoked-evidence"
+    changed["synthetic_catalog"]["entries"][0]["evidence"]["state"] = "missing"
+    replace_catalog(changed)
+    try:
+        current = signed_in.get(PATH).json()["current"]
+        assert current["execution_allowed"] is False
+        assert current["blocked_reason"] == "REVALIDATION_REQUIRED"
+        check = revalidate(signed_in, result["plan_version_id"])
+        assert check.status_code == 200, check.text
+        assert check.json()["result"] == "not_eligible"
+        assert check.json()["execution_allowed"] is False
+        assert signed_in.get(PATH).json()["current"]["execution_allowed"] is False
+    finally:
+        replace_catalog(fixtures)
+
+
 def test_failed_check_never_permits_execution(signed_in, fixtures):
     result = published(signed_in, fixtures)
     complete(signed_in, fixtures, max_session_minutes=20, preferred_session_minutes=None)

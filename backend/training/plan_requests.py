@@ -3,14 +3,13 @@ import json
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from backend.catalog.client import evaluate_candidates
-from backend.catalog.main import demo_data
 from backend.common import ApiError
 from backend.plan_contract import InputVersions, PlanRequestResult, TemplateCatalog
 from backend.training.calculation import calculate_plan, matching_templates
@@ -18,6 +17,7 @@ from backend.training.clients import check_session, fetch_plan_context
 from backend.training.db import database
 from backend.training.models import OperationKey, PlanOption, PlanRequest, ReviewRequest, PlanVersion
 from backend.training.locking import lock_client
+from backend.training.templates import load_templates, runtime_templates
 
 router = APIRouter(prefix="/api/v1/plans/requests")
 DB = Annotated[Session, Depends(database)]
@@ -77,11 +77,11 @@ def replay(db, actor, key, payload_hash):
     return render(db, owned_request(db, saved.result_id, actor))
 
 
-def inputs(actor):
+def inputs(actor, templates: TemplateCatalog | None = None):
     context = fetch_plan_context(actor)
     if context.readiness != "ready":
         raise ApiError(409, "PROFILE_INCOMPLETE", "Завершите или отмените черновик анкеты")
-    templates = TemplateCatalog.model_validate(demo_data()["templates"])
+    templates = templates or load_templates()
     iris = sorted({
         iri for template in matching_templates(context, templates)
         for slot in template.session_template.slots for iri in slot.exercise_pool_iris
@@ -112,7 +112,7 @@ def find_or_create_review(db, request, context, versions, calculation):
 
 @router.post("", status_code=201)
 def generate(
-    payload: GenerateRequest, response: Response, db: DB, actor: Actor,
+    payload: GenerateRequest, request: Request, response: Response, db: DB, actor: Actor,
     key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)],
 ) -> PlanRequestResult:
     payload_hash = fingerprint(payload.model_dump(mode="json", exclude_unset=True))
@@ -126,7 +126,7 @@ def generate(
 
     reject_existing_plan(db, actor)
     db.rollback()
-    context, templates, catalog, versions = inputs(actor)
+    context, templates, catalog, versions = inputs(actor, runtime_templates(request.app))
     calculated = calculate_plan(context, templates, catalog)
 
     lock_client(db, actor)

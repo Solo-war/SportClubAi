@@ -176,6 +176,7 @@ def form_references(snapshot: OntologySnapshot, supplement: Supplement) -> dict:
     ]
     return {
         "catalog_version": version,
+        "exercise_iris": sorted(snapshot.exercise_by_iri),
         "limitation_iris": [item["id"] for item in limitations],
         "equipment_ids": [item["id"] for item in equipment],
         "limitations": limitations,

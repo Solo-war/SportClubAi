@@ -74,6 +74,7 @@ def form_references():
         limitation_labels = {"http://www.example.org/sports-club-ai#KneeInjury": "Травма колена"}
         return {
             "catalog_version": catalog["catalog_version"],
+            "exercise_iris": [entry["exercise_iri"] for entry in catalog["entries"]],
             "limitation_iris": references["limitation_iris"],
             "equipment_ids": references["equipment_ids"],
             "limitations": [{"id": iri, "label": limitation_labels.get(iri, iri)}

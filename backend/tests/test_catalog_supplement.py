@@ -74,6 +74,19 @@ def test_catalog_version_changes(tmp_path):
     ).catalog_version
 
 
+def test_catalog_version_changes_with_owl_snapshot_bytes(tmp_path):
+    original_snapshot = load_snapshot(OWL)
+    original_supplement = load_supplement(SUPPLEMENT, original_snapshot)
+    changed_path = tmp_path / "ontology.owl"
+    changed_path.write_bytes(OWL.read_bytes() + b"\n<!-- approved ontology revision -->\n")
+    changed_snapshot = load_snapshot(changed_path)
+    changed_supplement = load_supplement(SUPPLEMENT, changed_snapshot)
+
+    assert evaluate(_request(BASE + "squats"), original_snapshot, original_supplement).catalog_version != evaluate(
+        _request(BASE + "squats"), changed_snapshot, changed_supplement
+    ).catalog_version
+
+
 def test_form_references_from_owl(monkeypatch):
     monkeypatch.delenv("PLAN_CATALOG_SOURCE", raising=False)
     monkeypatch.setenv("SERVICE_KEY", "catalog-test-key")
@@ -87,6 +100,7 @@ def test_form_references_from_owl(monkeypatch):
         BASE + "KneeInjury", BASE + "Hypertension", BASE + "BackPain"
     }
     assert data["equipment_ids"] == []
+    assert set(data["exercise_iris"]) == set(load_snapshot(OWL).exercise_by_iri)
     assert set(row["id"] for row in data["limitations"]) == set(data["limitation_iris"])
 
 

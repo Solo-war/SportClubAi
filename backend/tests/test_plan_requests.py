@@ -51,6 +51,18 @@ with Session() as db:
     return json.loads(compose("exec", "-T", "training", "python", "-c", script, request_id).stdout)
 
 
+def get_generation_counts():
+    script = """
+import json
+from sqlalchemy import text
+from backend.training.db import Session
+with Session() as db:
+    print(json.dumps([db.execute(text(f"select count(*) from {table}")).scalar_one()
+                      for table in ("plan_requests", "plan_review_requests", "plan_operation_keys")]))
+"""
+    return json.loads(compose("exec", "-T", "training", "python", "-c", script).stdout)
+
+
 def test_s01_saved_snapshot(signed_in, fixtures):
     completed = complete(signed_in, fixtures)
     first = generate(signed_in)
@@ -103,11 +115,13 @@ def test_s06_incomplete(signed_in, fixtures):
 
 def test_s07_retry_after_recovery(signed_in, fixtures):
     complete(signed_in, fixtures)
+    before = get_generation_counts()
     compose("stop", "catalog")
     try:
         failed = generate(signed_in)
         assert failed.status_code == 503
         assert failed.json()["error"]["code"] == "CATALOG_UNAVAILABLE"
+        assert get_generation_counts() == before
     finally:
         compose("start", "catalog")
     for _ in range(25):
