@@ -24,6 +24,7 @@ const workoutsPending = ref(false)
 const sessionsError = ref(null)
 const workoutsError = ref(null)
 const workoutsLoaded = ref(false)
+const loadAdjustmentEnabled = ref(false)
 const notice = ref('')
 const retry = ref(false)
 let attempt = null
@@ -72,6 +73,7 @@ async function loadWorkouts(reset = true) {
     workouts.value = reset ? page.items : [...workouts.value, ...page.items]
     workoutsOffset.value = offset + page.items.length
     workoutsMore.value = page.has_more
+    loadAdjustmentEnabled.value = page.load_adjustment_enabled === true
     workoutsLoaded.value = true
   }, workoutsPending, workoutsError)
 }
@@ -111,6 +113,7 @@ async function save() {
       workouts.value = page.items
       workoutsOffset.value = page.items.length
       workoutsMore.value = page.has_more
+      loadAdjustmentEnabled.value = page.load_adjustment_enabled === true
       workoutsLoaded.value = true
       workoutsError.value = null
     } catch (failure) {
@@ -168,6 +171,7 @@ onMounted(() => { startedAt.value = localNow(); void loadSessions(); void loadWo
       <p v-if="workoutsLoaded && !workouts.length && !workoutsPending && !workoutsError">Здесь появятся записи после первой тренировки</p>
       <article v-for="w in workouts" :key="w.workout_id" class="form-panel workout-entry">
         <h3>Версия {{ w.version_no }} · {{ new Date(w.started_at).toLocaleString('ru-RU') }}</h3>
+        <button v-if="loadAdjustmentEnabled" type="button" @click="router.push({ path: '/app/plans/new', query: { mode: 'adjust_load', workout_id: w.workout_id, base_plan_version_id: w.plan_version_id } })">Пересмотреть нагрузку</button>
         <button type="button" @click="expanded[w.workout_id] = !expanded[w.workout_id]">Подробности тренировки</button>
         <div v-if="expanded[w.workout_id]"><p>RPE: {{ w.rpe ?? 'не указано' }} · Сильная усталость: {{ w.high_fatigue === null ? 'не указано' : w.high_fatigue ? 'да' : 'нет' }}</p>
           <ul><li v-for="result in w.results" :key="result.item_id">{{ result.display_name }}: {{ result.completed_sets }} подхода, {{ result.reps === null ? `${result.duration_seconds} секунд` : `${result.reps} повторений` }}</li></ul>

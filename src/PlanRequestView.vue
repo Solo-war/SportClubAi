@@ -14,9 +14,16 @@ const pending = ref(false)
 const selectedId = ref(null)
 const confirmationError = ref(null)
 const replacementContext = ref(null)
+const loadContext = ref(null)
 let operation = 0
 
 const reasons = {
+  HIGH_RPE: 'Высокая оценка усилия в записи тренировки.',
+  HIGH_FATIGUE: 'Отмечена сильная усталость после тренировки.',
+  WORKOUT_TOO_OLD: 'Запись тренировки устарела для пересмотра нагрузки.',
+  LOAD_SIGNALS_UNKNOWN: 'Недостаточно сведений об усилии и усталости',
+  NO_LOAD_SIGNAL: 'Нет сигнала по имеющимся данным.',
+  NO_ADJUSTABLE_LOAD: 'Для этой записи не удалось подобрать допустимое изменение нагрузки.',
   SESSION_TIME_LIMIT_EXCEEDED: 'Варианты превышают лимит длительности занятия.',
   NO_TEMPLATE_FOR_GOAL: 'Для этой цели и числа занятий пока нет шаблона.',
   KNOWN_CONTRAINDICATION: 'Есть конфликт с указанным ограничением.',
@@ -32,6 +39,16 @@ function optionTitle(option) {
   const min = Math.min(...minutes)
   const max = Math.max(...minutes)
   return `Вариант на ${min === max ? min : `${min}–${max}`} минут`
+}
+
+function metricText(value) {
+  if (!value) return 'не указано'
+  return value.kind === 'timed' ? `${value.duration_seconds} секунд` : `${value.reps} повторений`
+}
+
+function prescriptionText(value) {
+  if (!value) return 'не указано'
+  return `${value.sets} подхода · ${metricText(value)}${value.rest_seconds == null ? '' : ` · отдых ${value.rest_seconds} секунд`}`
 }
 
 function limitationLabel(iri) {
@@ -86,6 +103,9 @@ function readReplacementContext() {
   if (query.mode === 'replace_item' && query.base_plan_version_id && query.item_id) {
     replacementContext.value = { mode: 'replace_item', base_plan_version_id: String(query.base_plan_version_id), item_id: String(query.item_id), item_name: String(query.item_name ?? '') }
   } else replacementContext.value = null
+  if (query.mode === 'adjust_load' && query.base_plan_version_id && query.workout_id) {
+    loadContext.value = { mode: 'adjust_load', base_plan_version_id: String(query.base_plan_version_id), workout_id: String(query.workout_id) }
+  } else loadContext.value = null
 }
 
 function replacementUrl() {
@@ -97,10 +117,12 @@ function replacementUrl() {
 function generate() {
   if (pending.value) return
   return act(async (isCurrent) => {
-    const requestBody = replacementContext.value
-      ? { mode: 'replace_item', base_plan_version_id: replacementContext.value.base_plan_version_id, item_id: replacementContext.value.item_id }
-      : { mode: 'new_plan' }
-    const storage = `${attemptStorage}:${requestBody.mode}:${requestBody.base_plan_version_id ?? 'new'}:${requestBody.item_id ?? 'new'}`
+    const requestBody = loadContext.value
+      ? { ...loadContext.value }
+      : replacementContext.value
+        ? { mode: 'replace_item', base_plan_version_id: replacementContext.value.base_plan_version_id, item_id: replacementContext.value.item_id }
+        : { mode: 'new_plan' }
+    const storage = `${attemptStorage}:${requestBody.mode}:${requestBody.base_plan_version_id ?? 'new'}:${requestBody.item_id ?? requestBody.workout_id ?? 'new'}`
     const key = sessionStorage.getItem(storage) ?? crypto.randomUUID()
     sessionStorage.setItem(storage, key)
     const data = await api(endpoint, {
@@ -125,7 +147,7 @@ async function confirmSelection() {
     sessionStorage.setItem(storage, key)
     try {
       await api(`${endpoint}/${requestId}/confirm`, {
-        method: 'POST', headers: { 'Idempotency-Key': key }, body: result.value.mode === 'replace_item'
+        method: 'POST', headers: { 'Idempotency-Key': key }, body: ['replace_item', 'adjust_load'].includes(result.value.mode)
           ? { option_id: optionId, base_plan_version_id: result.value.base_plan_version_id }
           : { option_id: optionId },
       })
@@ -150,6 +172,7 @@ watch(() => route.fullPath, () => {
   pending.value = false
   readReplacementContext()
   if (id) void load()
+  else if (loadContext.value) void generate()
 }, { immediate: true })
 </script>
 
@@ -158,6 +181,7 @@ watch(() => route.fullPath, () => {
     <p class="request-eyebrow">План тренировок</p>
     <h1>Варианты плана</h1>
     <p v-if="replacementContext" class="request-intro">Заменить: {{ replacementContext.item_name || replacementContext.item_id }}</p>
+    <p v-else-if="loadContext || result?.mode === 'adjust_load'" class="request-intro">Пересмотр нагрузки по записи тренировки.</p>
     <p v-else class="request-intro">Сравните длительность и состав занятий перед подтверждением.</p>
     <p v-if="pending" role="status">{{ route.params.requestId ? 'Загружаем результат…' : 'Подбираем варианты…' }}</p>
     <div v-if="error" role="alert">
@@ -165,8 +189,10 @@ watch(() => route.fullPath, () => {
       <RouterLink v-if="error.code === 'PROFILE_INCOMPLETE'" to="/app/questionnaire">Открыть анкету</RouterLink>
       <RouterLink v-else-if="['REQUEST_ALREADY_CONFIRMED', 'PLAN_ALREADY_EXISTS'].includes(error.code)" to="/app/plans/current">Открыть текущий план</RouterLink>
       <RouterLink v-else-if="error.code === 'STALE_OPTIONS' && replacementContext" to="/app/plans/current">Открыть актуальный план и выбрать позицию снова</RouterLink>
+      <RouterLink v-else-if="error.code === 'STALE_OPTIONS' && loadContext" to="/app/workouts">Открыть журнал и пересчитать</RouterLink>
       <template v-else-if="confirmationError">
         <RouterLink v-if="error.code === 'STALE_OPTIONS' && result?.mode === 'replace_item'" to="/app/plans/current">Открыть актуальный план и выбрать позицию снова</RouterLink>
+        <RouterLink v-else-if="error.code === 'STALE_OPTIONS' && result?.mode === 'adjust_load'" to="/app/workouts">Открыть журнал и пересчитать</RouterLink>
         <RouterLink v-else-if="error.code === 'STALE_OPTIONS'" to="/app/plans/new">Пересчитать варианты</RouterLink>
         <button v-else type="button" :disabled="pending" @click="confirmSelection">Повторить подтверждение</button>
       </template>
@@ -176,11 +202,25 @@ watch(() => route.fullPath, () => {
     </div>
 
     <button v-if="!route.params.requestId && !pending && !error" type="button" @click="generate">
-      {{ replacementContext ? 'Подобрать замену' : 'Подобрать варианты' }}
+      {{ loadContext ? 'Пересмотреть нагрузку' : replacementContext ? 'Подобрать замену' : 'Подобрать варианты' }}
     </button>
 
     <template v-if="result">
       <p v-if="result.confirmation"><RouterLink to="/app/plans/current">План подтверждён. Открыть текущий план</RouterLink></p>
+      <section v-if="result.mode === 'adjust_load' && result.load_adjustment" class="form-panel diagnostics" aria-label="Основание пересмотра нагрузки">
+        <h2>Основание пересмотра</h2>
+        <h3 v-if="result.status === 'no_options'">Нет допустимого изменения нагрузки</h3>
+        <h3 v-else-if="result.status === 'needs_info'">Уточните запись тренировки</h3>
+        <p>Версия плана {{ result.load_adjustment.base_version_no }} · <time :datetime="result.load_adjustment.started_at">{{ new Date(result.load_adjustment.started_at).toLocaleString('ru-RU') }}</time></p>
+        <p>RPE {{ result.load_adjustment.rpe ?? 'не указано' }} · Сильная усталость: {{ result.load_adjustment.high_fatigue === null ? 'не указано' : result.load_adjustment.high_fatigue ? 'да' : 'нет' }}</p>
+        <p>Учебная политика {{ result.load_adjustment.policy_version }}</p>
+        <ul><li v-for="code in result.load_adjustment.reason_codes" :key="code">{{ reasons[code] ?? code }}</li></ul>
+        <ul v-if="result.load_adjustment.changes.length">
+          <li v-for="change in result.load_adjustment.changes" :key="change.item_id">
+            <strong>{{ change.display_name ?? change.exercise_iri }}</strong>: {{ prescriptionText(change.before) }} → {{ prescriptionText(change.after) }}
+          </li>
+        </ul>
+      </section>
       <section v-if="visibleDiagnostics().length" class="form-panel diagnostics" aria-label="Причины проверки вариантов">
         <h2>Проверка вариантов</h2>
         <ul>
@@ -241,10 +281,10 @@ watch(() => route.fullPath, () => {
     </template>
 
     <p v-if="selectedId && !result?.confirmation">
-      <button type="button" :disabled="pending" @click="confirmSelection">Подтвердить план</button>
+      <button type="button" :disabled="pending" @click="confirmSelection">{{ result?.mode === 'adjust_load' ? 'Подтвердить изменение нагрузки' : 'Подтвердить план' }}</button>
     </p>
     <p v-if="route.params.requestId && !result?.confirmation">
-      <RouterLink :to="replacementUrl()">{{ result?.review?.status === 'resolved' && result?.mode === 'replace_item' ? 'Пересчитать' : 'Новый подбор' }}</RouterLink>
+      <RouterLink :to="result?.mode === 'adjust_load' ? '/app/workouts' : replacementUrl()">{{ result?.mode === 'adjust_load' ? 'Вернуться к журналу' : result?.review?.status === 'resolved' && result?.mode === 'replace_item' ? 'Пересчитать' : 'Новый подбор' }}</RouterLink>
     </p>
     <p><RouterLink to="/app/profile">Вернуться к профилю</RouterLink></p>
   </main>
