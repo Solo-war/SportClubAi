@@ -63,7 +63,7 @@ POST требует `Idempotency-Key` длиной 1–128: первая зап�
 
 Модели — предлагаемые назначения по сложности и предыдущему выбору Sol / Medium для Vue. Агентам дать отдельные рабочие копии при параллельной записи. Не делить регистрацию маршрутов и миграций между одновременно пишущими агентами. Нативный Android здесь не требуется.
 
-### Задача 1. Журнал тренировок
+### Task 1. Журнал тренировок
 
 **Интерфейс:** `workouts.router`. Использует `check_session(request) -> UUID`, `PlanSessionRow`, `PlanItem`, `PlanVersion`, `Plan` и существующий `lock_client(db, client_id)`. Создаёт `workout_sessions` и `exercise_results`; RPE, усталость и временные отметки хранятся на записи занятия. Связи на версию, занятие и позиции локальны для Training. Ключ операции — scope `record_workout`.
 
@@ -74,7 +74,7 @@ POST требует `Idempotency-Key` длиной 1–128: первая зап�
 - [ ] Повторить целевой тест плюс `python -m pytest backend/tests/test_current_plan.py backend/tests/test_plan_publication.py -q`. GREEN без регрессий.
 - [ ] Закоммитить задачу `feat: record completed workouts against plan versions`.
 
-### Задача 2. Визиты и исходящее событие
+### Task 2. Визиты и исходящее событие
 
 **Интерфейс:** `visits.router`. Использует `check_staff_session(request) -> StaffIdentity`, `require_staff_client(request, client_id) -> None` и `OperationKey`. Добавляет `visits` и `outbox_events`, scope `confirm_visit`. Визит хранит UUID сотрудника. Событие хранит тип `visit.confirmed` и payload из архитектурного контракта. Уникальность пары типа и идентификатора визита обеспечивает одну запись события на визит.
 
@@ -85,7 +85,7 @@ POST требует `Idempotency-Key` длиной 1–128: первая зап�
 - [ ] Повторить целевой тест плюс `python -m pytest backend/tests/test_staff_access.py backend/tests/test_staff_reviews.py -q`. GREEN без регрессий.
 - [ ] Закоммитить задачу `feat: confirm visits with a transactional outbox`.
 
-### Задача 3. Vue на согласованном API
+### Task 3. Vue на согласованном API
 
 **Интерфейс:** `/app/workouts` из текущего плана и `/staff/training/visits` из панели сотрудника. Переиспользует `src/api/client.js` и текущие компоненты навигации. История и выбор версии идут страницами по контракту. В истории открывается подробность записи с фактическими результатами, обратной связью и номером версии. Для пустого журнала показать «Здесь появятся записи после первой тренировки». В панели визитов сотрудник вводит UUID клиента и видит историю, последнее посещение либо отдельное пустое состояние.
 
@@ -95,7 +95,7 @@ POST требует `Idempotency-Key` длиной 1–128: первая зап�
 - [ ] Повторить целевой Playwright и `npm run build`. GREEN.
 - [ ] Закоммитить задачу `feat: add workout journal and staff visits screens`.
 
-### Задача 4. Сквозная приёмка
+### Task 4. Сквозная приёмка
 
 **Интерфейс:** внешний Nginx, реальные FastAPI и PostgreSQL на изолированном тестовом Compose-проекте. Тестовые акторы и назначение сотрудника заводятся тем же способом, что в `tests/browser/plan-replacement-live.spec.js`. Достаточно штатного синтетического каталога.
 
