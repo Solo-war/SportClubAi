@@ -32,8 +32,10 @@ async function login() {
   pending.value = true
   error.value = ''
   try {
-    await api('/auth/login', { method: 'POST', body: { username: username.value, password: password.value } })
-    await openCabinet()
+    const session = await api('/auth/login', { method: 'POST', body: { username: username.value, password: password.value } })
+    sessionStorage.setItem('sportclubai.role', session.role)
+    if (session.role === 'staff') await router.replace('/staff/training/reviews')
+    else await openCabinet()
   } catch (failure) {
     error.value = failure.message
   } finally {

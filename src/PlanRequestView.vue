@@ -13,6 +13,7 @@ const error = ref(null)
 const pending = ref(false)
 const selectedId = ref(null)
 const confirmationError = ref(null)
+const replacementContext = ref(null)
 let operation = 0
 
 const reasons = {
@@ -80,18 +81,35 @@ function load() {
   })
 }
 
+function readReplacementContext() {
+  const query = route.query
+  if (query.mode === 'replace_item' && query.base_plan_version_id && query.item_id) {
+    replacementContext.value = { mode: 'replace_item', base_plan_version_id: String(query.base_plan_version_id), item_id: String(query.item_id), item_name: String(query.item_name ?? '') }
+  } else replacementContext.value = null
+}
+
+function replacementUrl() {
+  const context = result.value ?? replacementContext.value
+  if (context?.mode !== 'replace_item') return '/app/plans/new'
+  return { path: '/app/plans/new', query: { mode: 'replace_item', base_plan_version_id: context.base_plan_version_id, item_id: context.item_id, item_name: context.item_name ?? '' } }
+}
+
 function generate() {
   if (pending.value) return
   return act(async (isCurrent) => {
-    const key = sessionStorage.getItem(attemptStorage) ?? crypto.randomUUID()
-    sessionStorage.setItem(attemptStorage, key)
+    const requestBody = replacementContext.value
+      ? { mode: 'replace_item', base_plan_version_id: replacementContext.value.base_plan_version_id, item_id: replacementContext.value.item_id }
+      : { mode: 'new_plan' }
+    const storage = `${attemptStorage}:${requestBody.mode}:${requestBody.base_plan_version_id ?? 'new'}:${requestBody.item_id ?? 'new'}`
+    const key = sessionStorage.getItem(storage) ?? crypto.randomUUID()
+    sessionStorage.setItem(storage, key)
     const data = await api(endpoint, {
       method: 'POST',
       headers: { 'Idempotency-Key': key },
-      body: { mode: 'new_plan' },
+      body: requestBody,
     })
     if (!isCurrent()) return
-    sessionStorage.removeItem(attemptStorage)
+    sessionStorage.removeItem(storage)
     await router.push(`/app/plans/requests/${data.request_id}`)
   })
 }
@@ -107,7 +125,9 @@ async function confirmSelection() {
     sessionStorage.setItem(storage, key)
     try {
       await api(`${endpoint}/${requestId}/confirm`, {
-        method: 'POST', headers: { 'Idempotency-Key': key }, body: { option_id: optionId },
+        method: 'POST', headers: { 'Idempotency-Key': key }, body: result.value.mode === 'replace_item'
+          ? { option_id: optionId, base_plan_version_id: result.value.base_plan_version_id }
+          : { option_id: optionId },
       })
       sessionStorage.removeItem(storage)
       if (isCurrent()) await router.push('/app/plans/current')
@@ -120,13 +140,15 @@ async function confirmSelection() {
 
 onBeforeUnmount(() => { operation += 1 })
 
-watch(() => route.params.requestId, (id) => {
+watch(() => route.fullPath, () => {
+  const id = route.params.requestId;
   operation += 1
   result.value = null
   error.value = null
   selectedId.value = null
   confirmationError.value = null
   pending.value = false
+  readReplacementContext()
   if (id) void load()
 }, { immediate: true })
 </script>
@@ -135,14 +157,16 @@ watch(() => route.params.requestId, (id) => {
   <main class="cabinet request-page">
     <p class="request-eyebrow">План тренировок</p>
     <h1>Варианты плана</h1>
-    <p class="request-intro">Сравните длительность и состав занятий перед подтверждением.</p>
+    <p v-if="replacementContext" class="request-intro">Заменить: {{ replacementContext.item_name || replacementContext.item_id }}</p>
+    <p v-else class="request-intro">Сравните длительность и состав занятий перед подтверждением.</p>
     <p v-if="pending" role="status">{{ route.params.requestId ? 'Загружаем результат…' : 'Подбираем варианты…' }}</p>
     <div v-if="error" role="alert">
       <p>{{ error.message }}</p>
       <RouterLink v-if="error.code === 'PROFILE_INCOMPLETE'" to="/app/questionnaire">Открыть анкету</RouterLink>
       <RouterLink v-else-if="['REQUEST_ALREADY_CONFIRMED', 'PLAN_ALREADY_EXISTS'].includes(error.code)" to="/app/plans/current">Открыть текущий план</RouterLink>
       <template v-else-if="confirmationError">
-        <RouterLink v-if="error.code === 'STALE_OPTIONS'" to="/app/plans/new">Пересчитать варианты</RouterLink>
+        <RouterLink v-if="error.code === 'STALE_OPTIONS' && result?.mode === 'replace_item'" to="/app/plans/current">Открыть актуальный план и выбрать позицию снова</RouterLink>
+        <RouterLink v-else-if="error.code === 'STALE_OPTIONS'" to="/app/plans/new">Пересчитать варианты</RouterLink>
         <button v-else type="button" :disabled="pending" @click="confirmSelection">Повторить подтверждение</button>
       </template>
       <button v-else-if="error.status !== 404" type="button" @click="route.params.requestId ? load() : generate()">
@@ -151,7 +175,7 @@ watch(() => route.params.requestId, (id) => {
     </div>
 
     <button v-if="!route.params.requestId && !pending && !error" type="button" @click="generate">
-      Подобрать варианты
+      {{ replacementContext ? 'Подобрать замену' : 'Подобрать варианты' }}
     </button>
 
     <template v-if="result">
@@ -207,9 +231,10 @@ watch(() => route.params.requestId, (id) => {
           </div>
         </article>
       </div>
-      <div v-else class="form-panel review-panel" :class="result.review.status === 'resolved' ? 'review-resolved' : 'review-open'">
+      <div v-if="result.review" class="form-panel review-panel" :class="result.review.status === 'resolved' ? 'review-resolved' : 'review-open'">
         <p>{{ reasons[result.review.reason_code] ?? 'Подходящие варианты пока недоступны.' }}</p>
         <p>{{ result.review.status === 'resolved' ? 'Проверка завершена' : 'Передано сотруднику для проверки' }}</p>
+        <p v-if="result.review.outcome === 'changes_required'">Сотрудник просит уточнить сведения анкеты. После изменения условий запустите расчёт ещё раз.</p>
         <RouterLink to="/app/questionnaire">Изменить условия анкеты</RouterLink>
       </div>
     </template>
@@ -218,7 +243,7 @@ watch(() => route.params.requestId, (id) => {
       <button type="button" :disabled="pending" @click="confirmSelection">Подтвердить план</button>
     </p>
     <p v-if="route.params.requestId && !result?.confirmation">
-      <RouterLink to="/app/plans/new">{{ result?.review?.status === 'resolved' ? 'Пересчитать' : 'Новый подбор' }}</RouterLink>
+      <RouterLink :to="replacementUrl()">{{ result?.review?.status === 'resolved' && result?.mode === 'replace_item' ? 'Пересчитать' : 'Новый подбор' }}</RouterLink>
     </p>
     <p><RouterLink to="/app/profile">Вернуться к профилю</RouterLink></p>
   </main>

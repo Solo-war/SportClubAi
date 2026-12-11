@@ -121,6 +121,7 @@ onBeforeUnmount(() => { operation += 1 })
                   {{ position.prescription.sets }} подходов · {{ position.prescription.reps }} повторений
                 </div>
                 <div class="exercise-rest" v-if="position.prescription.rest_seconds">Отдых {{ position.prescription.rest_seconds }} секунд</div>
+                <RouterLink v-if="position.item_id" class="replace-position" :to="{ path: '/app/plans/new', query: { mode: 'replace_item', base_plan_version_id: plan.plan_version_id, item_id: position.item_id, item_name: position.display_name ?? position.exercise_iri } }">Заменить позицию</RouterLink>
               </li>
             </ol>
           </section>

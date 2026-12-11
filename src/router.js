@@ -6,6 +6,7 @@ import CurrentPlanView from './CurrentPlanView.vue'
 import ProfileView from './ProfileView.vue'
 import PlanRequestView from './PlanRequestView.vue'
 import PlanOptions from './PlanOptions.vue'
+import StaffReviewsView from './StaffReviewsView.vue'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -18,6 +19,7 @@ export const router = createRouter({
     { path: '/app/plans/current', component: CurrentPlanView },
     { path: '/app/plans/new', component: PlanRequestView },
     { path: '/app/plans/requests/:requestId', component: PlanRequestView },
+    { path: '/staff/training/reviews', component: StaffReviewsView },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
