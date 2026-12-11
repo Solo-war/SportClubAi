@@ -1,11 +1,12 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from './api/client.js'
 
 const router = useRouter()
 const clientId = ref('')
 const activeClient = ref('')
+const showingClient = computed(() => loaded.value && clientId.value.trim() === activeClient.value)
 const visitedAt = ref('')
 const visits = ref([])
 const lastVisitedAt = ref(null)
@@ -58,7 +59,7 @@ async function load(reset = true) {
   if (error.value && reset) { loaded.value = false; activeClient.value = ''; visits.value = [] }
 }
 async function confirm() {
-  if (pending.value || !activeClient.value) return
+  if (pending.value || !showingClient.value) return
   const client = attempt?.client ?? activeClient.value
   const body = attempt?.body ?? { visited_at: new Date(visitedAt.value).toISOString() }
   await run(async () => {
@@ -93,9 +94,10 @@ visitedAt.value = localNow()
       <label>UUID клиента<input v-model="clientId" type="text" :disabled="pending" /></label>
       <button type="button" :disabled="pending || !clientId.trim()" @click="load()">Найти посещения</button>
     </div>
-    <p v-if="error" role="alert">{{ error.message }} <button v-if="attempt" type="button" :disabled="pending" @click="confirm">Повторить подтверждение</button></p>
+    <p v-if="error" role="alert">{{ error.message }} <button v-if="attempt && showingClient" type="button" :disabled="pending" @click="confirm">Повторить подтверждение</button></p>
     <p v-if="notice" role="status">{{ notice }}</p>
-    <template v-if="loaded">
+    <template v-if="showingClient">
+      <p>Клиент: {{ activeClient }}</p>
       <p>Последнее посещение: {{ lastVisitedAt ? new Date(lastVisitedAt).toLocaleString('ru-RU') : 'пока нет' }}</p>
       <div class="form-panel">
         <label>Дата и время посещения<input v-model="visitedAt" type="datetime-local" step="1" :disabled="pending" @input="changed" /></label>

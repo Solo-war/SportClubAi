@@ -54,3 +54,71 @@ test('retries a lost workout response with the same body and key', async ({ page
   expect(calls[0]).toEqual(calls[1])
   expect(calls[0].body.high_fatigue).toBe(false)
 })
+
+test('keeps separate load errors and retries sessions and history independently', async ({ page }) => {
+  let sessionCalls = 0
+  let historyCalls = 0
+  await page.route('**/api/v1/workouts/plan-sessions?*', route => {
+    sessionCalls += 1
+    return sessionCalls === 1
+      ? route.fulfill({ status: 503, json: { error: { code: 'TEMPORARY_FAILURE', message: 'Не загрузились занятия' } } })
+      : route.fulfill({ json: { items: [{ plan_version_id: version, version_no: 2, published_at: '2026-01-01T10:00:00Z', plan_session_id: session, weekday: 1, positions: [] }], has_more: false } })
+  })
+  await page.route('**/api/v1/workouts?*', route => {
+    historyCalls += 1
+    return historyCalls === 1
+      ? route.fulfill({ status: 503, json: { error: { code: 'TEMPORARY_FAILURE', message: 'Не загрузилась история' } } })
+      : route.fulfill({ json: { items: [], has_more: false } })
+  })
+  await page.goto('/app/workouts')
+  await expect(page.getByRole('alert').filter({ hasText: 'Не загрузились занятия' })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: 'Не загрузилась история' })).toBeVisible()
+  await expect(page.getByText('Здесь появятся записи после первой тренировки')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Повторить загрузку занятий' }).click()
+  await expect(page.getByLabel('Занятие плана')).toContainText('Версия 2')
+  await expect(page.getByRole('alert').filter({ hasText: 'Не загрузилась история' })).toBeVisible()
+  await page.getByRole('button', { name: 'Повторить загрузку истории' }).click()
+  await expect(page.getByText('Здесь появятся записи после первой тренировки')).toBeVisible()
+  expect([sessionCalls, historyCalls]).toEqual([2, 2])
+})
+
+test('rejects a partially filled second exercise instead of dropping it', async ({ page }) => {
+  let posts = 0
+  await page.route('**/api/v1/workouts/plan-sessions?*', route => route.fulfill({ json: { items: [{ plan_version_id: version, version_no: 2, published_at: '2026-01-01T10:00:00Z', plan_session_id: session, weekday: 1, positions: [
+    { item_id: item, exercise_iri: 'urn:exercise:squat', display_name: 'Приседание', prescription: { kind: 'reps', sets: 2, reps: 8 } },
+    { item_id: '44444444-4444-4444-8444-444444444444', exercise_iri: 'urn:exercise:lunge', display_name: 'Выпад', prescription: { kind: 'reps', sets: 2, reps: 8 } },
+  ] }], has_more: false } }))
+  await page.route('**/api/v1/workouts?*', route => route.fulfill({ json: { items: [], has_more: false } }))
+  await page.route('**/api/v1/workouts', route => { posts += 1; return route.fulfill({ status: 201, json: {} }) })
+  await page.goto('/app/workouts')
+  await page.getByLabel('Занятие плана').selectOption(session)
+  await page.getByLabel('Начало тренировки').fill('2026-01-02T10:00')
+  await page.getByLabel('Подходы — Приседание').fill('2')
+  await page.getByLabel('Повторения — Приседание').fill('16')
+  await page.getByLabel('Повторения — Выпад').fill('8')
+  await page.getByRole('button', { name: 'Сохранить тренировку' }).click()
+  await expect(page.getByRole('alert')).toContainText('Заполните подходы и результат')
+  expect(posts).toBe(0)
+  await expect(page.getByLabel('Повторения — Выпад')).toHaveValue('8')
+})
+
+test('default start time keeps seconds after publication', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-01-02T10:00:45.123Z') })
+  const published = '2026-01-02T10:00:45.100Z'
+  let body
+  await page.route('**/api/v1/workouts/plan-sessions?*', route => route.fulfill({ json: { items: [{ plan_version_id: version, version_no: 2, published_at: published, plan_session_id: session, weekday: 1, positions: [{ item_id: item, exercise_iri: 'urn:exercise:squat', display_name: 'Приседание', prescription: { kind: 'reps', sets: 2, reps: 8 } }] }], has_more: false } }))
+  await page.route('**/api/v1/workouts?*', route => route.fulfill({ json: { items: [], has_more: false } }))
+  await page.route('**/api/v1/workouts', route => {
+    body = route.request().postDataJSON()
+    return route.fulfill({ status: 201, json: { ...body, workout_id: 'workout-1', recorded_at: '2026-01-02T10:00:45.123Z', version_no: 2, results: [] } })
+  })
+  await page.goto('/app/workouts')
+  await page.getByLabel('Занятие плана').selectOption(session)
+  expect(await page.getByLabel('Начало тренировки').inputValue()).toMatch(/\.\d{3}$/)
+  await page.getByLabel('Подходы — Приседание').fill('2')
+  await page.getByLabel('Повторения — Приседание').fill('16')
+  await page.getByRole('button', { name: 'Сохранить тренировку' }).click()
+  await expect.poll(() => body?.started_at).toBeTruthy()
+  expect(Date.parse(body.started_at)).toBeGreaterThanOrEqual(Date.parse(published))
+  expect(new Date(body.started_at).getUTCSeconds()).toBe(45)
+})

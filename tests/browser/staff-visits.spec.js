@@ -64,3 +64,25 @@ test('keeps server ordering and pagination after a backdated visit', async ({ pa
   await expect(page.locator('section li')).toHaveCount(22)
   expect(offsets).toEqual([0, 0, 20])
 })
+
+test('changing the client UUID hides the previous confirmation and targets only the newly loaded client', async ({ page }) => {
+  const other = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  const posted = []
+  await page.addInitScript(() => sessionStorage.setItem('sportclubai.role', 'staff'))
+  await page.route('**/api/v1/staff/training/clients/*/visits?*', route => route.fulfill({ json: { items: [], has_more: false, last_visited_at: null } }))
+  await page.route('**/api/v1/staff/training/clients/*/visits', route => {
+    posted.push(new URL(route.request().url()).pathname)
+    return route.fulfill({ status: 201, json: { visit_id: 'visit-new', client_id: other, visited_at: route.request().postDataJSON().visited_at, recorded_at: '2026-01-02T10:00:00Z' } })
+  })
+  await page.goto('/staff/training/visits')
+  await page.getByLabel('UUID клиента').fill(client)
+  await page.getByRole('button', { name: 'Найти посещения' }).click()
+  await expect(page.getByText(`Клиент: ${client}`)).toBeVisible()
+  await page.getByLabel('UUID клиента').fill(other)
+  await expect(page.getByRole('button', { name: 'Подтвердить посещение' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Найти посещения' }).click()
+  await expect(page.getByText(`Клиент: ${other}`)).toBeVisible()
+  await page.getByLabel('Дата и время посещения').fill('2026-01-02T10:00')
+  await page.getByRole('button', { name: 'Подтвердить посещение' }).click()
+  expect(posted).toEqual([`/api/v1/staff/training/clients/${other}/visits`])
+})
