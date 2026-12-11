@@ -69,23 +69,21 @@ test('replacement confirmation sends the source version and offers current plan 
   expect(body).toEqual({ option_id: 'option-1', base_plan_version_id: 'version-1' })
 })
 
-test('stale base offers a new calculation; a 503 retry reuses its key and form', async ({ page }) => {
+test('a 503 replacement retry reuses its key and form', async ({ page }) => {
   const keys = []
+  const result = { ...replacement(), request_id: 'request-2' }
   await page.route('**/api/v1/plans/requests', async (route) => {
     keys.push(route.request().headers()['idempotency-key'])
     if (keys.length === 1) await route.fulfill({ status: 503, json: { error: { code: 'CATALOG_UNAVAILABLE', message: 'Каталог временно недоступен' } } })
-    else await route.fulfill({ status: 201, json: { request_id: 'request-2', options: [], diagnostics: [], review: { status: 'open', reason_code: 'LIMITATION_EVIDENCE_MISSING' }, confirmation: null } })
+    else await route.fulfill({ status: 201, json: result })
   })
-  await page.route('**/api/v1/plans/requests/request-1', (route) => route.fulfill({ json: replacement() }))
-  await page.goto('/app/plans/requests/request-1')
-  await page.route('**/api/v1/plans/requests/request-1/confirm', (route) => route.fulfill({ status: 409, json: { error: { code: 'STALE_OPTIONS', message: 'Исходная версия уже изменилась' } } }))
-  // The stale path is also exposed from a replacement option confirmation elsewhere in the flow.
-  const newFlow = page.goto('/app/plans/new?mode=replace_item&base_plan_version_id=version-1&item_id=item-1')
-  await newFlow
+  await page.route('**/api/v1/plans/requests/request-2', (route) => route.fulfill({ json: result }))
+  await page.goto('/app/plans/new?mode=replace_item&base_plan_version_id=version-1&item_id=item-1')
   await page.getByRole('button', { name: 'Подобрать замену' }).click()
   await expect(page.getByRole('alert')).toContainText('Каталог временно недоступен')
   await page.getByRole('button', { name: 'Повторить' }).click()
   await expect(page).toHaveURL(/request-2/)
+  await expect(page.getByText('Передано сотруднику для проверки')).toBeVisible()
   expect(keys[0]).toBe(keys[1])
 })
 
