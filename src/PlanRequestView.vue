@@ -164,6 +164,7 @@ watch(() => route.fullPath, () => {
       <p>{{ error.message }}</p>
       <RouterLink v-if="error.code === 'PROFILE_INCOMPLETE'" to="/app/questionnaire">Открыть анкету</RouterLink>
       <RouterLink v-else-if="['REQUEST_ALREADY_CONFIRMED', 'PLAN_ALREADY_EXISTS'].includes(error.code)" to="/app/plans/current">Открыть текущий план</RouterLink>
+      <RouterLink v-else-if="error.code === 'STALE_OPTIONS' && replacementContext" to="/app/plans/current">Открыть актуальный план и выбрать позицию снова</RouterLink>
       <template v-else-if="confirmationError">
         <RouterLink v-if="error.code === 'STALE_OPTIONS' && result?.mode === 'replace_item'" to="/app/plans/current">Открыть актуальный план и выбрать позицию снова</RouterLink>
         <RouterLink v-else-if="error.code === 'STALE_OPTIONS'" to="/app/plans/new">Пересчитать варианты</RouterLink>

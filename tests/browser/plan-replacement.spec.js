@@ -102,3 +102,18 @@ test('stale replacement tells the client to reopen current plan and select a fre
   await page.getByRole('link', { name: 'Открыть актуальный план и выбрать позицию снова' }).click()
   await expect(page).toHaveURL(/\/app\/plans\/current$/)
 })
+
+test('stale replacement generation asks for a position from the current plan', async ({ page }) => {
+  let submissions = 0
+  await page.route('**/api/v1/plans/requests', (route) => {
+    submissions += 1
+    return route.fulfill({ status: 409, json: { error: { code: 'STALE_OPTIONS', message: 'Исходная версия уже изменилась' } } })
+  })
+  await page.route('**/api/v1/plans/current', (route) => route.fulfill({ json: basePlan() }))
+  await page.goto('/app/plans/new?mode=replace_item&base_plan_version_id=version-old&item_id=item-old')
+  await page.getByRole('button', { name: 'Подобрать замену' }).click()
+  await expect(page.getByRole('link', { name: 'Открыть актуальный план и выбрать позицию снова' })).toBeVisible()
+  await page.getByRole('link', { name: 'Открыть актуальный план и выбрать позицию снова' }).click()
+  await expect(page).toHaveURL(/\/app\/plans\/current$/)
+  expect(submissions).toBe(1)
+})

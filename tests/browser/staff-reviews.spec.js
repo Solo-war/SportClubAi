@@ -54,11 +54,45 @@ test('staff review repeats same action key after 503 and prevents duplicate subm
   await page.getByRole('button', { name: 'Сохранить решение' }).click()
   await expect(page.getByRole('alert')).toContainText('Сервис временно недоступен')
   expect(await page.evaluate(() => JSON.stringify({ ...sessionStorage }))).not.toContain('Нужно уточнить анкету')
-  await page.getByRole('button', { name: 'Сохранить решение' }).click()
+  await page.getByRole('button', { name: 'Повторить действие' }).click()
   await expect.poll(() => keys.length).toBe(2)
   await expect(page.getByRole('button', { name: 'Сохранить решение' })).toHaveCount(0)
   expect(keys[0]).toBeTruthy()
   expect(keys[0]).toBe(keys[1])
+})
+
+test('resolved review can be recovered after a lost reply and page reload, then recalculated', async ({ page }) => {
+  let resolved = false
+  let calculations = 0
+  await page.addInitScript(() => { sessionStorage.setItem('sportclubai.role', 'staff') })
+  await page.route('**/api/v1/staff/training/reviews?*', (route) => {
+    const status = new URL(route.request().url()).searchParams.get('status')
+    const show = status === (resolved ? 'resolved' : 'open')
+    return route.fulfill({ json: { items: show ? [{
+      review_request_id: 'review-lost', review_revision: resolved ? 2 : 1, status: resolved ? 'resolved' : 'open',
+      client_id: 'client-lost', first_request_id: 'request-old', mode: 'replace_item',
+      base_plan_version_id: 'version-old', item_id: 'item-old', reason_codes: ['LIMITATION_EVIDENCE_MISSING'],
+      candidate_iris: ['urn:exercise:lunge'], limitation_iris: ['urn:limit:knee'],
+    }] : [], has_more: false } })
+  })
+  await page.route('**/api/v1/staff/training/reviews/review-lost/resolve', (route) => {
+    resolved = true
+    return route.fulfill({ status: 503, json: { error: { code: 'TEMPORARY_FAILURE', message: 'Ответ потерян' } } })
+  })
+  await page.route('**/api/v1/staff/training/clients/client-lost/plan-requests', (route) => {
+    calculations += 1
+    return route.fulfill({ status: 201, json: { request_id: 'request-recovered', mode: 'replace_item', options: [], diagnostics: [], review: null, confirmation: null } })
+  })
+  await page.goto('/staff/training/reviews')
+  await page.getByLabel('Заметка для аудита').fill('Покрытие проверено')
+  await page.getByRole('button', { name: 'Сохранить решение' }).click()
+  await expect(page.getByRole('alert')).toContainText('Ответ потерян')
+  await page.reload()
+  await page.getByRole('button', { name: 'Завершённые' }).click()
+  await expect(page.getByText('review-lost')).toBeVisible()
+  await page.getByRole('button', { name: 'Пересчитать для клиента' }).click()
+  await expect(page.getByText('Запрос request-recovered')).toBeVisible()
+  expect(calculations).toBe(1)
 })
 
 test('staff recalculation retry keeps the request link and idempotency key after 503', async ({ page }) => {

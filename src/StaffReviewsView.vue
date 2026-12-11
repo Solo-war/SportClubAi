@@ -5,10 +5,12 @@ import { api } from './api/client.js'
 
 const router = useRouter()
 const items = ref([])
+const queueStatus = ref('open')
 const hasMore = ref(false)
 const offset = ref(0)
 const pending = ref(false)
 const error = ref(null)
+const retryAction = ref(null)
 const notice = ref('')
 const outcomes = ref({})
 const exercises = ref({})
@@ -48,11 +50,12 @@ async function forgetKey(action, id, body) {
   sessionStorage.removeItem(await keyStorageName(action, id, body))
 }
 
-async function run(action) {
+async function run(action, retry) {
   if (pending.value) return
   const current = ++operation
   pending.value = true
   error.value = null
+  retryAction.value = null
   notice.value = ''
   try {
     await action(() => current === operation)
@@ -61,7 +64,10 @@ async function run(action) {
     if (failure.status === 401) {
       sessionStorage.removeItem('sportclubai.role')
       await router.replace('/app/login')
-    } else error.value = failure
+    } else {
+      error.value = failure
+      retryAction.value = retry
+    }
   } finally {
     if (current === operation) pending.value = false
   }
@@ -70,7 +76,7 @@ async function run(action) {
 function load(reset = true) {
   return run(async (isCurrent) => {
     const nextOffset = reset ? 0 : offset.value
-    const data = await api(`/staff/training/reviews?status=open&limit=20&offset=${nextOffset}`)
+    const data = await api(`/staff/training/reviews?status=${queueStatus.value}&limit=20&offset=${nextOffset}`)
     if (!isCurrent()) return
     items.value = reset ? data.items : [...items.value, ...data.items]
     for (const item of data.items) {
@@ -86,7 +92,20 @@ function load(reset = true) {
     }
     offset.value = nextOffset + data.items.length
     hasMore.value = data.has_more
-  })
+  }, () => load(reset))
+}
+
+function showQueue(status) {
+  if (pending.value || queueStatus.value === status) return
+  queueStatus.value = status
+  items.value = []
+  offset.value = 0
+  hasMore.value = false
+  void load()
+}
+
+function isResolved(item) {
+  return item.status === 'resolved' || !!resolvedReviews.value[item.review_request_id]
 }
 
 function requestPayload(item) {
@@ -127,7 +146,7 @@ async function saveDecision(item) {
       items.value = items.filter(({ review_request_id }) => review_request_id !== item.review_request_id)
       notice.value = 'Решение сохранено'
     }
-  })
+  }, () => saveDecision(item))
 }
 
 async function recalculate(item) {
@@ -140,7 +159,7 @@ async function recalculate(item) {
     await forgetKey('recalc-key', item.review_request_id, body)
     recalculated.value = { ...recalculated.value, [item.review_request_id]: result }
     notice.value = 'Расчёт завершён'
-  })
+  }, () => recalculate(item))
 }
 
 onMounted(() => {
@@ -160,21 +179,28 @@ onBeforeUnmount(() => { operation += 1 })
       <h1>Проверка планов</h1>
       <p>Очередь запросов, которым нужна проверка специалиста.</p>
     </header>
+    <div class="queue-tabs" aria-label="Статус проверки">
+      <button type="button" :aria-pressed="queueStatus === 'open'" :disabled="pending" @click="showQueue('open')">Открытые</button>
+      <button type="button" :aria-pressed="queueStatus === 'resolved'" :disabled="pending" @click="showQueue('resolved')">Завершённые</button>
+    </div>
     <p v-if="pending" role="status">Обновляем очередь…</p>
     <div v-if="error" role="alert">
       <p>{{ error.message }}</p>
-      <button type="button" :disabled="pending" @click="load(false)">Повторить</button>
+      <button type="button" :disabled="pending" @click="retryAction?.()">Повторить действие</button>
     </div>
     <p v-if="notice" role="status">{{ notice }}</p>
-    <p v-if="!pending && !items.length && !error">Открытых запросов нет.</p>
+    <p v-if="!pending && !items.length && !error">{{ queueStatus === 'open' ? 'Открытых запросов нет.' : 'Завершённых запросов нет.' }}</p>
     <section v-for="item in items" :key="item.review_request_id" class="form-panel review-card" :aria-label="`Запрос ${item.review_request_id}`">
       <div>
+        <p><strong>Запрос:</strong> {{ item.review_request_id }}</p>
         <p><strong>Клиент:</strong> {{ item.client_id }}</p>
         <p><strong>Причины:</strong> {{ item.reason_codes.map((code) => reasonLabels[code] ?? code).join(' ') }}</p>
         <p v-if="item.item_id"><strong>Заменяемая позиция:</strong> {{ item.item_id }}</p>
         <p><strong>Кандидаты:</strong> {{ item.candidate_iris.join(', ') || 'Нет подходящих кандидатов' }}</p>
         <p><strong>Ограничения:</strong> {{ item.limitation_iris.join(', ') || 'Не указаны' }}</p>
       </div>
+      <p v-if="isResolved(item)">Проверка завершена</p>
+      <template v-else>
       <label>Решение
         <select v-model="outcomes[item.review_request_id]" :disabled="!!resolvedReviews[item.review_request_id] || !!decisionSubmitted[item.review_request_id]">
           <option value="changes_required">Нужны изменения в анкете</option>
@@ -197,9 +223,10 @@ onBeforeUnmount(() => { operation += 1 })
       <label>Заметка для аудита
         <textarea v-model="notes[item.review_request_id]" rows="3" maxlength="2000" required :disabled="!!resolvedReviews[item.review_request_id] || !!decisionSubmitted[item.review_request_id]" />
       </label>
+      </template>
       <div class="form-actions">
-        <button v-if="!resolvedReviews[item.review_request_id]" type="button" :disabled="pending || !notes[item.review_request_id]?.trim() || ((outcomes[item.review_request_id] === 'candidate_evidence_confirmed') && (!exercises[item.review_request_id] || !limitations[item.review_request_id]?.length))" @click="saveDecision(item)">Сохранить решение</button>
-        <button v-else-if="resolvedReviews[item.review_request_id].recalculation_required && !recalculated[item.review_request_id]" type="button" :disabled="pending" @click="recalculate(item)">Пересчитать для клиента</button>
+        <button v-if="!isResolved(item)" type="button" :disabled="pending || !notes[item.review_request_id]?.trim() || ((outcomes[item.review_request_id] === 'candidate_evidence_confirmed') && (!exercises[item.review_request_id] || !limitations[item.review_request_id]?.length))" @click="saveDecision(item)">Сохранить решение</button>
+        <button v-else-if="!recalculated[item.review_request_id] && (item.status === 'resolved' || resolvedReviews[item.review_request_id]?.recalculation_required)" type="button" :disabled="pending" @click="recalculate(item)">Пересчитать для клиента</button>
       </div>
       <section v-if="recalculated[item.review_request_id]" class="request-result" aria-label="Результат расчёта">
         <h2>Варианты для клиента</h2>
@@ -223,5 +250,7 @@ onBeforeUnmount(() => { operation += 1 })
 .review-card { margin-block: 1rem; }
 .review-card p { margin: 0; overflow-wrap: anywhere; }
 .review-card select[multiple] { min-height: 7rem; }
+.queue-tabs { display: flex; gap: .75rem; margin-block: 1rem; }
+.queue-tabs button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
 .client-only-note { color: var(--text-muted); }
 </style>
