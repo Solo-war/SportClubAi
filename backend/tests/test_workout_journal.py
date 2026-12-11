@@ -87,7 +87,8 @@ def test_rejects_cross_plan_references_without_disclosing_foreign_positions(sign
     assert record(signed_in, workout(own["plan_version_id"], other_session)).status_code == 404
     own_listing = signed_in.get(SESSIONS).json()
     assert {row["plan_version_id"] for row in own_listing["items"]} == {own["plan_version_id"]}
-    assert signed_in.get(WORKOUTS).json() == {"items": [], "has_more": False}
+    journal = signed_in.get(WORKOUTS).json()
+    assert journal["items"] == [] and journal["has_more"] is False
 
     for submitted, status in (
         (result_for(other_session["positions"][0]), 404),
@@ -123,7 +124,8 @@ def test_rejects_invalid_results_and_timestamps(signed_in, fixtures):
         rejected = record(signed_in, body | change)
         assert rejected.status_code == 422, (change, rejected.text)
         assert rejected.json()["error"]["code"] == "INVALID_INPUT"
-    assert signed_in.get(WORKOUTS).json() == {"items": [], "has_more": False}
+    journal = signed_in.get(WORKOUTS).json()
+    assert journal["items"] == [] and journal["has_more"] is False
 
 
 def test_replays_concurrent_workout_and_pages_history_by_fact_time(signed_in, fixtures):
@@ -156,8 +158,8 @@ def test_replays_concurrent_workout_and_pages_history_by_fact_time(signed_in, fi
     assert tied.status_code == 201, tied.text
     expected = sorted([saved, tied.json()], key=lambda row: row["workout_id"], reverse=True) + [second.json()]
     for offset, row in enumerate(expected):
-        page = signed_in.get(WORKOUTS, params={"limit": 1, "offset": offset})
-        assert page.json() == {"items": [row], "has_more": offset < 2}
+        page = signed_in.get(WORKOUTS, params={"limit": 1, "offset": offset}).json()
+        assert page["items"] == [row] and page["has_more"] == (offset < 2)
 
 
 def test_workout_routes_require_client_session_and_bound_page_size(signed_in):

@@ -14,6 +14,7 @@ from backend.plan_contract import GenerateRequest, InputVersions, PlanRequestRes
 from backend.training.calculation import calculate_plan, matching_templates
 from backend.training.clients import check_session, fetch_plan_context
 from backend.training.db import database
+from backend.training.load_adjustment import calculate_adjustment, require_adjustment_basis, require_demo_policy
 from backend.training.locking import lock_client
 from backend.training.models import OperationKey, PlanOption, PlanRequest, PlanVersion, ReviewDecision, ReviewRequest
 from backend.training.replacement import (
@@ -21,7 +22,7 @@ from backend.training.replacement import (
 )
 from backend.training.review_evidence import apply_review_evidence
 from backend.training.templates import load_templates, runtime_templates
-from backend.training.validation import POLICY_VERSION
+from backend.training.validation import POLICY_VERSION, load_validation_inputs
 
 router = APIRouter(prefix="/api/v1/plans/requests")
 DB = Annotated[Session, Depends(database)]
@@ -64,6 +65,7 @@ def render(db, request):
         request_id=request.id, mode=request.mode, status=request.result_status,
         base_plan_version_id=request.base_plan_version_id, item_id=request.item_id,
         input_versions=request.input_versions, diagnostics=request.diagnostics,
+        load_adjustment=request.load_adjustment_snapshot,
         options=[
             {"option_id": option.id, "template_key": option.template_key, "template_level": option.template_level,
              "sessions": option.snapshot, "explanation": option.explanation}
@@ -128,6 +130,59 @@ def find_or_create_review(db, request, context, versions, calculation):
     return existing.id
 
 
+def save_options(db, request_id, options):
+    for rank, option in enumerate(options, start=1):
+        db.add(PlanOption(
+            request_id=request_id, rank=rank, template_key=option.template_key, template_level=option.template_level,
+            snapshot=[session.model_dump(mode="json") for session in option.sessions],
+            explanation=option.explanation.model_dump(mode="json"),
+        ))
+
+
+def generate_adjustment(
+    payload: GenerateRequest, db: Session, actor: UUID, key: str, payload_hash: str,
+) -> tuple[PlanRequestResult, bool]:
+    from backend.training.current_plan import snapshot
+
+    policy = require_demo_policy()
+    version_id, workout_id = payload.base_plan_version_id, payload.workout_id
+    require_adjustment_basis(db, actor, version_id, workout_id)
+    current, _ = snapshot(db, actor)
+    if current is None or current.plan_version_id != version_id:
+        raise ApiError(409, "STALE_OPTIONS", "Текущая версия плана изменилась")
+    db.rollback()
+    input_error = None
+    try:
+        validation_inputs = load_validation_inputs(actor, current.sessions)
+    except ApiError as error:
+        input_error = error
+
+    lock_client(db, actor)
+    existing = replay(db, actor, actor, key, payload_hash)
+    if existing is not None:
+        return existing, True
+    version, workout = require_adjustment_basis(db, actor, version_id, workout_id)
+    if input_error is not None:
+        raise input_error
+
+    status, details, option = calculate_adjustment(db, current, version, workout, validation_inputs, policy)
+    request = PlanRequest(
+        id=uuid4(), client_id=actor, initiated_by=actor, mode="adjust_load",
+        base_plan_version_id=version_id, workout_id=workout_id, load_adjustment_snapshot=details.model_dump(mode="json"),
+        context_snapshot=validation_inputs.context.model_dump(mode="json"),
+        input_versions=validation_inputs.versions.model_dump(mode="json"), result_status=status, diagnostics=[],
+    )
+    db.add(request)
+    db.flush()
+    db.add(OperationKey(actor_id=actor, operation_scope=SCOPE, key=key,
+                        payload_fingerprint=payload_hash, result_id=request.id))
+    if option is not None:
+        save_options(db, request.id, [option])
+    result = render(db, request)
+    db.commit()
+    return result, False
+
+
 def generate_for_client(
     payload: GenerateRequest, application: FastAPI, db: Session, actor_id: UUID, client_id: UUID, key: str,
 ) -> tuple[PlanRequestResult, bool]:
@@ -139,7 +194,14 @@ def generate_for_client(
     if existing is not None:
         return existing, True
 
-    mode_error = ApiError(422, "MODE_FIELDS_INVALID", "Проверьте режим подбора и исходную позицию")
+    mode_error = ApiError(422, "MODE_FIELDS_INVALID", "Проверьте режим и исходные данные расчёта")
+    if payload.mode == "adjust_load":
+        if (actor_id != client_id or payload.base_plan_version_id is None or payload.workout_id is None
+                or "item_id" in payload.model_fields_set):
+            raise mode_error
+        return generate_adjustment(payload, db, client_id, key, payload_hash)
+    if "workout_id" in payload.model_fields_set:
+        raise mode_error
     if payload.mode == "new_plan":
         if {"base_plan_version_id", "item_id"} & payload.model_fields_set:
             raise mode_error
@@ -197,12 +259,7 @@ def generate_for_client(
     db.flush()
     if not calculated.options:
         request.review_request_id = find_or_create_review(db, request, context, versions, calculated)
-    for rank, option in enumerate(calculated.options, start=1):
-        db.add(PlanOption(
-            request_id=request.id, rank=rank, template_key=option.template_key, template_level=option.template_level,
-            snapshot=[session.model_dump(mode="json") for session in option.sessions],
-            explanation=option.explanation.model_dump(mode="json"),
-        ))
+    save_options(db, request.id, calculated.options)
     result = render(db, request)
     db.commit()
     return result, False

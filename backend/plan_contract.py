@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -5,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Level = Literal["beginner", "intermediate", "experienced"]
 ResultStatus = Literal["options_ready", "no_options", "review_required"]
-PlanMode = Literal["new_plan", "replace_item"]
+PlanMode = Literal["new_plan", "replace_item", "adjust_load"]
 ReviewOutcome = Literal["candidate_evidence_confirmed", "changes_required"]
 Positive = Annotated[int, Field(gt=0)]
 NonNegative = Annotated[int, Field(ge=0)]
@@ -203,6 +204,7 @@ class GenerateRequest(BaseModel):
     mode: str
     base_plan_version_id: UUID | None = None
     item_id: UUID | None = None
+    workout_id: UUID | None = None
 
 
 class RevalidateRequest(BaseModel):
@@ -247,6 +249,25 @@ class CurrentPlanResult(BaseModel):
     current: CurrentPlan | None
 
 
+class LoadChange(BaseModel):
+    item_id: UUID
+    exercise_iri: str
+    display_name: str | None
+    before: Prescription
+    after: Prescription
+
+
+class LoadAdjustmentDetails(BaseModel):
+    policy_version: str
+    workout_id: UUID
+    base_version_no: Positive
+    started_at: datetime
+    rpe: int | None
+    high_fatigue: bool | None
+    reason_codes: list[str]
+    changes: list[LoadChange]
+
+
 class RevalidationResult(PublicationResult):
     status: Literal["checked"] = "checked"
     result: Literal["passed", "conflict", "not_eligible"]
@@ -260,15 +281,25 @@ class PlanRequestResult(BaseModel):
     mode: PlanMode
     base_plan_version_id: UUID | None = None
     item_id: UUID | None = None
-    status: ResultStatus
+    status: ResultStatus | Literal["needs_info"]
     options: list[SavedOption] = Field(max_length=3)
     diagnostics: list[Diagnostic]
     review: PublicReview | None
     input_versions: InputVersions
     confirmation: RequestConfirmation | None = None
+    load_adjustment: LoadAdjustmentDetails | None = Field(default=None, exclude_if=lambda details: details is None)
 
     @model_validator(mode="after")
     def check_outcome(self):
+        if self.mode == "adjust_load":
+            if self.load_adjustment is None or self.review is not None or self.status == "review_required":
+                raise ValueError("Load adjustment requires its own explanation")
+            ready = self.status == "options_ready"
+            if ready != bool(self.load_adjustment.changes) or len(self.options) != int(ready):
+                raise ValueError("Load adjustment requires a single changed option when ready")
+            return self
+        if self.load_adjustment is not None or self.status == "needs_info":
+            raise ValueError("Load adjustment outcome requires adjust_load mode")
         if self.status == "options_ready":
             if not self.options or self.review is not None:
                 raise ValueError("Ready result requires options and no review")

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from backend.common import ApiError
 from backend.plan_contract import Day, Prescription
+from backend.training.load_adjustment import load_adjustment_enabled
 from backend.training.locking import lock_client
 from backend.training.models import OperationKey, Plan, PlanItem, PlanSessionRow, PlanVersion
 from backend.training.plan_requests import Actor, DB, fingerprint
@@ -70,6 +71,7 @@ class SavedWorkout(BaseModel):
 class WorkoutPage(BaseModel):
     items: list[SavedWorkout]
     has_more: bool
+    load_adjustment_enabled: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
 
 
 class JournalPosition(BaseModel):
@@ -184,6 +186,7 @@ def list_workouts(db: DB, actor: Actor, limit: Limit = 20, offset: Offset = 0) -
     return WorkoutPage(
         items=[saved_workout(row, version_no, results[row.id]) for row, version_no in page],
         has_more=len(rows) > limit,
+        load_adjustment_enabled=load_adjustment_enabled(),
     )
 
 

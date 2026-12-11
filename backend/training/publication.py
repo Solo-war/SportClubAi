@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from backend.common import ApiError
 from backend.plan_contract import ConfirmRequest, PlanSession, PublicationResult
+from backend.training.load_adjustment import confirm_adjustment_basis
 from backend.training.locking import lock_client
 from backend.training.models import (
     OperationKey, Plan, PlanExecutionCheck, PlanItem, PlanOption, PlanSessionRow, PlanVersion,
@@ -33,7 +34,7 @@ def confirmation(db, actor, request_id, option_id, key, payload_hash, base_plan_
     if operation and operation.payload_fingerprint != payload_hash:
         raise ApiError(409, "IDEMPOTENCY_KEY_REUSED", "Ключ уже использован для другого запроса")
     if request.base_plan_version_id != base_plan_version_id:
-        raise ApiError(422, "MODE_FIELDS_INVALID", "Укажите исходную версию расчёта замены")
+        raise ApiError(422, "MODE_FIELDS_INVALID", "Проверьте исходную версию расчёта")
     if operation:
         version = db.get(PlanVersion, operation.result_id)
         return request, option, published_result(db, version)
@@ -55,16 +56,17 @@ def record_operation(db, actor, key, payload_hash, version_id):
 def persist_version(db, actor, request, option, inputs, validation):
     previous = None
     target = None
-    if request.mode == "replace_item":
-        previous = db.get(PlanVersion, request.base_plan_version_id)
-        plan = db.get(Plan, previous.plan_id)
-        source = db.get(PlanItem, request.item_id)
-        source_session = db.get(PlanSessionRow, source.plan_session_id)
-        target = (source_session.sequence_no, source.position_no)
-    else:
+    if request.base_plan_version_id is None:
         plan = Plan(client_id=actor)
         db.add(plan)
         db.flush()
+    else:
+        previous = db.get(PlanVersion, request.base_plan_version_id)
+        plan = db.get(Plan, previous.plan_id)
+        if request.mode == "replace_item":
+            source = db.get(PlanItem, request.item_id)
+            source_session = db.get(PlanSessionRow, source.plan_session_id)
+            target = (source_session.sequence_no, source.position_no)
     version = PlanVersion(
         plan_id=plan.id, version_no=previous.version_no + 1 if previous else 1,
         previous_version_id=previous.id if previous else None,
@@ -110,6 +112,12 @@ def check_publication_base(db, actor, request):
     if request.mode == "new_plan":
         reject_existing_plan(db, actor)
         return
+    if request.mode == "adjust_load":
+        confirm_adjustment_basis(
+            db, actor, request.base_plan_version_id, request.workout_id,
+            request.load_adjustment_snapshot["policy_version"],
+        )
+        return
     current = db.scalar(select(Plan.current_version_id).where(Plan.client_id == actor))
     if current != request.base_plan_version_id or current is None:
         raise ApiError(409, "STALE_OPTIONS", "Текущая версия плана изменилась")
@@ -143,9 +151,6 @@ def confirm_plan(
         inputs = load_validation_inputs(actor, sessions)
         if inputs.versions.model_dump(mode="json") != versions:
             raise ApiError(409, "STALE_OPTIONS", "Условия подбора изменились. Пересчитайте варианты")
-        validation = validate_with_review(db, inputs, sessions)
-        if validation.result != "passed":
-            raise ApiError(409, "OPTION_NOT_ELIGIBLE", "Вариант не прошёл итоговую проверку")
     except ApiError as error:
         if error.payload["error"]["code"] == "PROFILE_INCOMPLETE":
             validation_error = ApiError(409, "STALE_OPTIONS", "Анкета изменилась. Пересчитайте варианты")
@@ -165,6 +170,9 @@ def confirm_plan(
     check_publication_base(db, actor, request)
     if validation_error:
         raise validation_error
+    validation = validate_with_review(db, inputs, sessions)
+    if validation.result != "passed":
+        raise ApiError(409, "OPTION_NOT_ELIGIBLE", "Вариант не прошёл итоговую проверку")
     version = persist_version(db, actor, request, option, inputs, validation)
     record_operation(db, actor, key, payload_hash, version.id)
     result = published_result(db, version)

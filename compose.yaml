@@ -82,6 +82,7 @@ services:
       CATALOG_URL: http://catalog:8000
       TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD:?Set TRAINING_DB_PASSWORD}
       PLAN_CATALOG_SOURCE: ${PLAN_CATALOG_SOURCE:-}
+      LOAD_ADJUSTMENT_POLICY: ${LOAD_ADJUSTMENT_POLICY:-}
     command: sh -c 'alembic -c backend/training/alembic.ini upgrade head && exec uvicorn backend.training.main:app --host 0.0.0.0'
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2).close()"]
