@@ -9,6 +9,7 @@ from backend.training.clients import check_session
 from backend.training.plan_requests import router
 from backend.training.publication import router as publication_router
 from backend.training.current_plan import router as current_router
+from backend.training.staff_reviews import router as staff_router
 from backend.training.templates import (
     TemplateLoadError, load_templates, runtime_templates, template_exercise_iris,
 )
@@ -36,6 +37,7 @@ app.router.lifespan_context = training_lifespan
 app.include_router(router)
 app.include_router(publication_router)
 app.include_router(current_router)
+app.include_router(staff_router)
 
 
 @app.get("/api/v1/plans/form-options")

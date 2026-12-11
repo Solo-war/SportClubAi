@@ -15,10 +15,11 @@ from backend.training.calculation import calculate_plan, matching_templates
 from backend.training.clients import check_session, fetch_plan_context
 from backend.training.db import database
 from backend.training.locking import lock_client
-from backend.training.models import OperationKey, PlanOption, PlanRequest, ReviewRequest, PlanVersion
+from backend.training.models import OperationKey, PlanOption, PlanRequest, PlanVersion, ReviewDecision, ReviewRequest
 from backend.training.replacement import (
     calculate_replacement, load_replacement_base, replacement_pool, require_replacement_base,
 )
+from backend.training.review_evidence import apply_review_evidence
 from backend.training.templates import load_templates, runtime_templates
 from backend.training.validation import POLICY_VERSION
 
@@ -42,7 +43,15 @@ def owned_request(db, request_id, actor):
 def render(db, request):
     options = db.scalars(select(PlanOption).where(PlanOption.request_id == request.id).order_by(PlanOption.rank))
     review = db.get(ReviewRequest, request.review_request_id) if request.review_request_id else None
-    reason_code = next(iter(review.reason_codes), None) if review else None
+    public_review = None
+    if review:
+        public_review = {
+            "review_request_id": review.id, "status": review.status, "reason_code": review.reason_codes[0],
+        }
+        if review.status == "resolved":
+            public_review["outcome"] = db.scalar(
+                select(ReviewDecision.outcome).where(ReviewDecision.review_request_id == review.id)
+            )
     confirmation = None
     if request.confirmed_option_id:
         version = db.scalar(select(PlanVersion).where(PlanVersion.source_option_id == request.confirmed_option_id))
@@ -60,7 +69,7 @@ def render(db, request):
              "sessions": option.snapshot, "explanation": option.explanation}
             for option in options
         ],
-        review={"review_request_id": review.id, "status": review.status, "reason_code": reason_code} if review else None,
+        review=public_review,
     )
 
 
@@ -140,14 +149,6 @@ def generate_for_client(
     calculation_error = None
     try:
         context, templates, catalog, versions = inputs(client_id, runtime_templates(application), base)
-        if base is None:
-            calculated = calculate_plan(context, templates, catalog)
-        else:
-            sessions, session_index, position_index = base
-            pool = replacement_pool(context, templates, sessions[session_index].positions[position_index])
-            calculated = calculate_replacement(
-                context, sessions, session_index, position_index, catalog, candidate_templates=pool,
-            )
     except ApiError as error:
         calculation_error = error
 
@@ -161,6 +162,16 @@ def generate_for_client(
         require_replacement_base(db, client_id, payload.base_plan_version_id, payload.item_id)
     if calculation_error is not None:
         raise calculation_error
+
+    catalog = apply_review_evidence(db, context, catalog)
+    if base is None:
+        calculated = calculate_plan(context, templates, catalog)
+    else:
+        sessions, session_index, position_index = base
+        pool = replacement_pool(context, templates, sessions[session_index].positions[position_index])
+        calculated = calculate_replacement(
+            context, sessions, session_index, position_index, catalog, candidate_templates=pool,
+        )
 
     request_id = uuid4()
     # A staff key is shared across target clients, which have different client locks.

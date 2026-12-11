@@ -1,5 +1,7 @@
 from uuid import UUID
 
+from sqlalchemy.orm import Session
+
 from backend.catalog.client import evaluate_candidates
 from backend.common import ApiError
 from backend.plan_contract import (
@@ -8,6 +10,7 @@ from backend.plan_contract import (
 )
 from backend.training.calculation import position_diagnostic
 from backend.training.clients import fetch_plan_context
+from backend.training.review_evidence import apply_review_evidence
 from backend.training.templates import TemplateLoadError, load_template_version
 
 POLICY_VERSION = "plan-mvp-1"
@@ -32,6 +35,11 @@ def load_validation_inputs(actor: UUID, sessions: list[PlanSession]) -> Validati
             evaluation_policy_version=POLICY_VERSION,
         ),
     )
+
+
+def validate_with_review(db: Session, inputs: ValidationInputs, sessions: list[PlanSession]) -> PlanValidation:
+    catalog = apply_review_evidence(db, inputs.context, inputs.catalog)
+    return validate_saved_plan(inputs.context, sessions, catalog)
 
 
 def validate_saved_plan(context: PlanContext, sessions: list[PlanSession], catalog: CatalogEvaluation) -> PlanValidation:

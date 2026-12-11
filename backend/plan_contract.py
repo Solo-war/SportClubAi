@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 Level = Literal["beginner", "intermediate", "experienced"]
 ResultStatus = Literal["options_ready", "no_options", "review_required"]
 PlanMode = Literal["new_plan", "replace_item"]
+ReviewOutcome = Literal["candidate_evidence_confirmed", "changes_required"]
 Positive = Annotated[int, Field(gt=0)]
 NonNegative = Annotated[int, Field(ge=0)]
 Day = Annotated[int, Field(ge=1, le=7)]
@@ -174,6 +175,7 @@ class PublicReview(BaseModel):
     review_request_id: UUID
     status: Literal["open", "resolved"]
     reason_code: str
+    outcome: ReviewOutcome | None = Field(default=None, exclude_if=lambda outcome: outcome is None)
 
 
 VersionStatus = Literal["active", "paused", "superseded"]

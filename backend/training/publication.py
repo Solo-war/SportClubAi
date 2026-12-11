@@ -11,7 +11,7 @@ from backend.training.models import (
     OperationKey, Plan, PlanExecutionCheck, PlanItem, PlanOption, PlanSessionRow, PlanVersion,
 )
 from backend.training.plan_requests import Actor, DB, fingerprint, owned_request
-from backend.training.validation import load_validation_inputs, validate_saved_plan
+from backend.training.validation import load_validation_inputs, validate_with_review
 
 router = APIRouter(prefix="/api/v1/plans/requests")
 
@@ -143,7 +143,7 @@ def confirm_plan(
         inputs = load_validation_inputs(actor, sessions)
         if inputs.versions.model_dump(mode="json") != versions:
             raise ApiError(409, "STALE_OPTIONS", "Условия подбора изменились. Пересчитайте варианты")
-        validation = validate_saved_plan(inputs.context, sessions, inputs.catalog)
+        validation = validate_with_review(db, inputs, sessions)
         if validation.result != "passed":
             raise ApiError(409, "OPTION_NOT_ELIGIBLE", "Вариант не прошёл итоговую проверку")
     except ApiError as error:

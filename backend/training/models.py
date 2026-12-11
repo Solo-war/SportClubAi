@@ -64,6 +64,21 @@ class ReviewRequest(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class ReviewDecision(Base):
+    __tablename__ = "plan_review_decisions"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    review_request_id: Mapped[UUID] = mapped_column(ForeignKey("plan_review_requests.id"), unique=True)
+    reviewer_id: Mapped[UUID]
+    exercise_iri: Mapped[str | None]
+    outcome: Mapped[str]
+    coverage: Mapped[list[str]] = mapped_column(JSONB)
+    context_version: Mapped[UUID]
+    catalog_version: Mapped[str]
+    note: Mapped[str]
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class OperationKey(Base):
     __tablename__ = "plan_operation_keys"
 

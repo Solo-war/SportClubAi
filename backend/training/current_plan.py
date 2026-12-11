@@ -13,7 +13,7 @@ from backend.plan_contract import (
 from backend.training.locking import lock_client
 from backend.training.models import Plan, PlanExecutionCheck, PlanItem, PlanSessionRow, PlanVersion
 from backend.training.plan_requests import Actor, DB
-from backend.training.validation import load_validation_inputs, validate_saved_plan
+from backend.training.validation import load_validation_inputs, validate_with_review
 
 router = APIRouter(prefix="/api/v1/plans/current")
 
@@ -95,7 +95,7 @@ def revalidate(payload: RevalidateRequest, db: DB, actor: Actor) -> Revalidation
         raise ApiError(409, "STALE_OPTIONS", "Текущая версия плана изменилась")
     db.rollback()
     inputs = load_validation_inputs(actor, plan.sessions)
-    validation = validate_saved_plan(inputs.context, plan.sessions, inputs.catalog)
+    validation = validate_with_review(db, inputs, plan.sessions)
     lock_client(db, actor)
     current = db.scalar(select(Plan).where(Plan.client_id == actor))
     if current.current_version_id != payload.plan_version_id:
