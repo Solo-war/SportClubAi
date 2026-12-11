@@ -139,3 +139,49 @@ with patch.object(publication, "persist_version", fail_after_rows), TestClient(a
     version_count = sql(f"SELECT count(*) AS count FROM plan_versions WHERE plan_id='{published['plan_id']}'")
     assert version_count == [{"count": 1}]
     assert accept_replacement(signed_in, published, request, "failed-replacement").status_code == 201
+
+
+def test_confirmation_rechecks_conflict_in_unchanged_position(signed_in, fixtures):
+    from copy import deepcopy
+
+    from backend.tests.publication_helpers import replace_catalog
+    from backend.tests.test_plan_requests import complete
+
+    limitation = fixtures["synthetic_catalog"]["form_references"]["limitation_iris"][0]
+    profile = complete(signed_in, fixtures, limitations_status="declared", limitation_iris=[limitation])
+    changed = deepcopy(fixtures)
+    for entry in changed["synthetic_catalog"]["entries"]:
+        entry["evidence"] = {
+            "state": "confirmed_for_scope", "context_version": profile["context_version"],
+            "covered_limitation_iris": [limitation],
+        }
+    replace_catalog(changed)
+    try:
+        prepared = prepared_with_key(signed_in, "initial-with-evidence")
+        published = confirm(signed_in, prepared).json()
+        current = signed_in.get("/api/v1/plans/current").json()["current"]
+        replaced, unchanged = current["sessions"]
+        input_body = {
+            "mode": "replace_item", "base_plan_version_id": published["plan_version_id"],
+            "item_id": replaced["positions"][0]["item_id"],
+        }
+        request_response = signed_in.post(
+            "/api/v1/plans/requests", json=input_body, headers={"Idempotency-Key": "recalculate"},
+        )
+        assert request_response.status_code == 201, request_response.text
+        request = request_response.json()
+        assert request["status"] == "options_ready"
+
+        unchanged_iri = unchanged["positions"][0]["exercise_iri"]
+        unchanged_entry = next(
+            entry for entry in changed["synthetic_catalog"]["entries"] if entry["exercise_iri"] == unchanged_iri
+        )
+        unchanged_entry["known_contraindication_iris"] = [limitation]
+        replace_catalog(changed)
+        rejected = accept_replacement(signed_in, published, request, "conflict-at-confirmation")
+        assert rejected.status_code == 409, rejected.text
+        assert rejected.json()["error"]["code"] == "OPTION_NOT_ELIGIBLE"
+        plan_id = published["plan_id"]
+        assert sql(f"SELECT count(*) AS count FROM plan_versions WHERE plan_id='{plan_id}'") == [{"count": 1}]
+    finally:
+        replace_catalog(fixtures)
