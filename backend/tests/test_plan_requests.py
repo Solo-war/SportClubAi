@@ -209,6 +209,8 @@ def test_clients_outage_preserves_logical_attempt(signed_in, fixtures):
         assert failed.json()["error"]["code"] == "PROFILE_SERVICE_UNAVAILABLE"
     finally:
         compose("start", "clients")
+        # Docker may assign a new address while the service is stopped.
+        compose("exec", "-T", "gateway", "nginx", "-s", "reload")
     for _ in range(25):
         result = generate(signed_in)
         if result.status_code != 503:
