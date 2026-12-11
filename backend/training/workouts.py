@@ -1,11 +1,10 @@
-import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Response
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,27 +13,12 @@ from backend.plan_contract import Day, Prescription
 from backend.training.locking import lock_client
 from backend.training.models import OperationKey, Plan, PlanItem, PlanSessionRow, PlanVersion
 from backend.training.plan_requests import Actor, DB, fingerprint
+from backend.training.timestamps import Rfc3339Datetime
 from backend.training.workout_models import ExerciseResult, WorkoutSession
 
 router = APIRouter(prefix="/api/v1/workouts")
 WORKOUT_SCOPE = "record_workout"
 
-_RFC3339 = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?"
-    r"(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
-)
-
-
-def parse_rfc3339(value: object) -> datetime:
-    if not isinstance(value, str) or not _RFC3339.fullmatch(value):
-        raise ValueError("Укажите дату и время со смещением")
-    try:
-        return datetime.fromisoformat(value.upper()).astimezone(timezone.utc)
-    except (ValueError, OverflowError) as error:
-        raise ValueError("Укажите корректные дату и время") from error
-
-
-Rfc3339Datetime = Annotated[datetime, BeforeValidator(parse_rfc3339)]
 PositiveCount = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]

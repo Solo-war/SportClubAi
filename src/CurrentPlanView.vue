@@ -127,6 +127,7 @@ onBeforeUnmount(() => { operation += 1 })
           </section>
         </div>
       </section>
+      <p><RouterLink to="/app/workouts">Открыть журнал тренировок</RouterLink></p>
     </template>
     <p v-else-if="!pending && !error" class="empty-plan"><RouterLink to="/app/plans/new">Подобрать план</RouterLink></p>
     <p class="back-link"><RouterLink to="/app/profile">Вернуться к профилю</RouterLink></p>

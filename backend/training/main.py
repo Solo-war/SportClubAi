@@ -13,6 +13,7 @@ from backend.training.staff_reviews import router as staff_router
 from backend.training.templates import (
     TemplateLoadError, load_templates, runtime_templates, template_exercise_iris,
 )
+from backend.training.visits import router as visits_router
 from backend.training.workouts import router as workouts_router
 
 
@@ -40,6 +41,7 @@ app.include_router(publication_router)
 app.include_router(current_router)
 app.include_router(staff_router)
 app.include_router(workouts_router)
+app.include_router(visits_router)
 
 
 @app.get("/api/v1/plans/form-options")
