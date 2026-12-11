@@ -15,11 +15,13 @@ const selectedId = ref(null)
 const confirmationError = ref(null)
 const replacementContext = ref(null)
 const loadContext = ref(null)
+const terminalLoadCodes = new Set(['STALE_OPTIONS', 'LOAD_ADJUSTMENT_DISABLED', 'OPTION_NOT_ELIGIBLE'])
 let operation = 0
 
 const reasons = {
   HIGH_RPE: 'Высокая оценка усилия в записи тренировки.',
   HIGH_FATIGUE: 'Отмечена сильная усталость после тренировки.',
+  WORKOUT_NOT_CURRENT: 'Запись относится к прежней версии плана. Выберите тренировку из актуальной версии.',
   WORKOUT_TOO_OLD: 'Запись тренировки устарела для пересмотра нагрузки.',
   LOAD_SIGNALS_UNKNOWN: 'Недостаточно сведений об усилии и усталости',
   NO_LOAD_SIGNAL: 'Нет сигнала по имеющимся данным.',
@@ -73,6 +75,10 @@ function diagnosticExplanation(diagnostic) {
     return `Совпадение с ограничением ${limitationLabel(diagnostic.limitation_iri)} (${diagnostic.limitation_iri}).`
   }
   return reasons[diagnostic.code] ?? 'Для позиции нужна дополнительная проверка.'
+}
+
+function terminalLoadFailure() {
+  return result.value?.mode === 'adjust_load' && confirmationError.value && terminalLoadCodes.has(confirmationError.value.code)
 }
 
 async function act(action) {
@@ -132,12 +138,14 @@ function generate() {
     })
     if (!isCurrent()) return
     sessionStorage.removeItem(storage)
-    await router.push(`/app/plans/requests/${data.request_id}`)
+    const url = `/app/plans/requests/${data.request_id}`
+    if (loadContext.value) await router.replace(url)
+    else await router.push(url)
   })
 }
 
 async function confirmSelection() {
-  if (pending.value || !selectedId.value || !result.value) return
+  if (pending.value || !selectedId.value || !result.value || terminalLoadFailure()) return
   const optionId = selectedId.value
   const requestId = result.value.request_id
   confirmationError.value = null
@@ -154,6 +162,7 @@ async function confirmSelection() {
       sessionStorage.removeItem(storage)
       if (isCurrent()) await router.push('/app/plans/current')
     } catch (failure) {
+      if (result.value.mode === 'adjust_load' && terminalLoadCodes.has(failure.code)) sessionStorage.removeItem(storage)
       if (isCurrent()) confirmationError.value = failure
       throw failure
     }
@@ -189,10 +198,10 @@ watch(() => route.fullPath, () => {
       <RouterLink v-if="error.code === 'PROFILE_INCOMPLETE'" to="/app/questionnaire">Открыть анкету</RouterLink>
       <RouterLink v-else-if="['REQUEST_ALREADY_CONFIRMED', 'PLAN_ALREADY_EXISTS'].includes(error.code)" to="/app/plans/current">Открыть текущий план</RouterLink>
       <RouterLink v-else-if="error.code === 'STALE_OPTIONS' && replacementContext" to="/app/plans/current">Открыть актуальный план и выбрать позицию снова</RouterLink>
-      <RouterLink v-else-if="error.code === 'STALE_OPTIONS' && loadContext" to="/app/workouts">Открыть журнал и пересчитать</RouterLink>
+      <RouterLink v-else-if="loadContext && terminalLoadCodes.has(error.code)" to="/app/workouts">Открыть журнал и пересчитать</RouterLink>
       <template v-else-if="confirmationError">
         <RouterLink v-if="error.code === 'STALE_OPTIONS' && result?.mode === 'replace_item'" to="/app/plans/current">Открыть актуальный план и выбрать позицию снова</RouterLink>
-        <RouterLink v-else-if="error.code === 'STALE_OPTIONS' && result?.mode === 'adjust_load'" to="/app/workouts">Открыть журнал и пересчитать</RouterLink>
+        <RouterLink v-else-if="terminalLoadFailure()" to="/app/workouts">Открыть журнал и пересчитать</RouterLink>
         <RouterLink v-else-if="error.code === 'STALE_OPTIONS'" to="/app/plans/new">Пересчитать варианты</RouterLink>
         <button v-else type="button" :disabled="pending" @click="confirmSelection">Повторить подтверждение</button>
       </template>
@@ -280,7 +289,7 @@ watch(() => route.fullPath, () => {
       </div>
     </template>
 
-    <p v-if="selectedId && !result?.confirmation">
+    <p v-if="selectedId && !result?.confirmation && !terminalLoadFailure()">
       <button type="button" :disabled="pending" @click="confirmSelection">{{ result?.mode === 'adjust_load' ? 'Подтвердить изменение нагрузки' : 'Подтвердить план' }}</button>
     </p>
     <p v-if="route.params.requestId && !result?.confirmation">

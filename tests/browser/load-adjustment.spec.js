@@ -41,6 +41,27 @@ test('no admissible adjustment explains the result without offering confirmation
   await expect(page.getByRole('button', { name: 'Подтвердить изменение нагрузки' })).toHaveCount(0)
 })
 
+test('a workout from an older plan is explained by the server result', async ({ page }) => {
+  const unavailable = { ...adjustment, status: 'no_options', options: [], load_adjustment: { ...adjustment.load_adjustment, reason_codes: ['WORKOUT_NOT_CURRENT'], changes: [] } }
+  await page.route('**/api/v1/plans/requests/request-1', route => route.fulfill({ json: unavailable }))
+  await page.goto('/app/plans/requests/request-1')
+  await expect(page.getByText('Запись относится к прежней версии плана. Выберите тренировку из актуальной версии.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Подтвердить изменение нагрузки' })).toHaveCount(0)
+})
+
+test('Back from a generated adjustment returns to the journal without another POST', async ({ page }) => {
+  let posts = 0
+  await journal(page)
+  await page.route('**/api/v1/plans/requests', route => { posts += 1; return route.fulfill({ status: 201, json: adjustment }) })
+  await page.route('**/api/v1/plans/requests/request-1', route => route.fulfill({ json: adjustment }))
+  await page.goto('/app/workouts')
+  await page.getByRole('button', { name: 'Пересмотреть нагрузку' }).click()
+  await expect(page).toHaveURL(/\/app\/plans\/requests\/request-1$/)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/app\/workouts$/)
+  expect(posts).toBe(1)
+})
+
 test('disabled demo policy hides the review action; incomplete record is explained by server', async ({ page }) => {
   await journal(page, false)
   await page.goto('/app/workouts')
@@ -62,6 +83,46 @@ test('stale confirmation offers recalculation from fresh journal', async ({ page
   await page.getByRole('button', { name: 'Выбрать' }).click()
   await page.getByRole('button', { name: 'Подтвердить изменение нагрузки' }).click()
   await expect(page.getByRole('link', { name: 'Открыть журнал и пересчитать' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Подтвердить изменение нагрузки' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Повторить подтверждение' })).toHaveCount(0)
+})
+
+for (const code of ['LOAD_ADJUSTMENT_DISABLED', 'OPTION_NOT_ELIGIBLE']) {
+  test(`${code} blocks confirmation of the saved option`, async ({ page }) => {
+    let attempts = 0
+    await page.route('**/api/v1/plans/requests/request-1', route => route.fulfill({ json: adjustment }))
+    await page.route('**/api/v1/plans/requests/request-1/confirm', route => {
+      attempts += 1
+      return route.fulfill({ status: 409, json: { error: { code, message: 'Вариант больше недоступен' } } })
+    })
+    await page.goto('/app/plans/requests/request-1')
+    await page.getByRole('button', { name: 'Выбрать' }).click()
+    await page.getByRole('button', { name: 'Подтвердить изменение нагрузки' }).click()
+    await expect(page.getByRole('link', { name: 'Открыть журнал и пересчитать' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Подтвердить изменение нагрузки' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Повторить подтверждение' })).toHaveCount(0)
+    expect(attempts).toBe(1)
+  })
+}
+
+test('transient confirmation failure can retry with the same key', async ({ page }) => {
+  const keys = []
+  await page.route('**/api/v1/plans/requests/request-1', route => route.fulfill({ json: adjustment }))
+  await page.route('**/api/v1/plans/requests/request-1/confirm', route => {
+    keys.push(route.request().headers()['idempotency-key'])
+    return keys.length === 1
+      ? route.fulfill({ status: 503, json: { error: { code: 'CATALOG_UNAVAILABLE', message: 'Каталог недоступен' } } })
+      : route.fulfill({ json: { confirmation: { plan_version_id: 'version-2' } } })
+  })
+  await page.route('**/api/v1/plans/current', route => route.fulfill({ json: { current: null } }))
+  await page.goto('/app/plans/requests/request-1')
+  await page.getByRole('button', { name: 'Выбрать' }).click()
+  await page.getByRole('button', { name: 'Подтвердить изменение нагрузки' }).click()
+  await expect(page.getByRole('button', { name: 'Повторить подтверждение' })).toBeVisible()
+  await page.getByRole('button', { name: 'Повторить подтверждение' }).click()
+  await expect(page).toHaveURL(/\/app\/plans\/current$/)
+  expect(keys).toHaveLength(2)
+  expect(keys[0]).toBe(keys[1])
 })
 
 test('503 retry keeps the original request body and key', async ({ page }) => {
