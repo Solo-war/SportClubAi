@@ -22,7 +22,7 @@ def published_result(db, version):
     )
 
 
-def confirmation(db, actor, request_id, option_id, key, payload_hash):
+def confirmation(db, actor, request_id, option_id, key, payload_hash, base_plan_version_id=None):
     request = owned_request(db, request_id, actor)
     option = db.scalar(select(PlanOption).where(
         PlanOption.id == option_id, PlanOption.request_id == request_id,
@@ -32,6 +32,8 @@ def confirmation(db, actor, request_id, option_id, key, payload_hash):
     operation = db.get(OperationKey, (actor, "confirm", key))
     if operation and operation.payload_fingerprint != payload_hash:
         raise ApiError(409, "IDEMPOTENCY_KEY_REUSED", "Ключ уже использован для другого запроса")
+    if request.base_plan_version_id != base_plan_version_id:
+        raise ApiError(422, "MODE_FIELDS_INVALID", "Укажите исходную версию расчёта замены")
     if operation:
         version = db.get(PlanVersion, operation.result_id)
         return request, option, published_result(db, version)
@@ -51,11 +53,22 @@ def record_operation(db, actor, key, payload_hash, version_id):
 
 
 def persist_version(db, actor, request, option, inputs, validation):
-    plan = Plan(client_id=actor)
-    db.add(plan)
-    db.flush()
+    previous = None
+    target = None
+    if request.mode == "replace_item":
+        previous = db.get(PlanVersion, request.base_plan_version_id)
+        plan = db.get(Plan, previous.plan_id)
+        source = db.get(PlanItem, request.item_id)
+        source_session = db.get(PlanSessionRow, source.plan_session_id)
+        target = (source_session.sequence_no, source.position_no)
+    else:
+        plan = Plan(client_id=actor)
+        db.add(plan)
+        db.flush()
     version = PlanVersion(
-        plan_id=plan.id, version_no=1, source_option_id=option.id, status="active",
+        plan_id=plan.id, version_no=previous.version_no + 1 if previous else 1,
+        previous_version_id=previous.id if previous else None,
+        source_option_id=option.id, status="active",
         input_versions=inputs.versions.model_dump(mode="json"),
     )
     db.add(version)
@@ -71,6 +84,7 @@ def persist_version(db, actor, request, option, inputs, validation):
         for position_no, position in enumerate(snapshot["positions"], start=1):
             db.add(PlanItem(
                 plan_session_id=session.id, position_no=position_no,
+                replaces_item_id=request.item_id if target == (sequence, position_no) else None,
                 exercise_iri=position["exercise_iri"], display_name=position.get("display_name"),
                 slot_focus=position["slot_focus"], prescription=position["prescription"],
                 estimated_position_minutes=position["estimated_position_minutes"],
@@ -80,6 +94,8 @@ def persist_version(db, actor, request, option, inputs, validation):
         result=validation.result, reason_codes=validation.reason_codes,
         estimated_session_minutes=validation.estimated_session_minutes,
     ))
+    if previous:
+        previous.status = "superseded"
     plan.current_version_id = version.id
     request.confirmed_option_id = option.id
     return version
@@ -90,21 +106,35 @@ def reject_existing_plan(db, actor):
         raise ApiError(409, "PLAN_ALREADY_EXISTS", "У вас уже есть текущий план")
 
 
+def check_publication_base(db, actor, request):
+    if request.mode == "new_plan":
+        reject_existing_plan(db, actor)
+        return
+    current = db.scalar(select(Plan.current_version_id).where(Plan.client_id == actor))
+    if current != request.base_plan_version_id or current is None:
+        raise ApiError(409, "STALE_OPTIONS", "Текущая версия плана изменилась")
+
+
 @router.post("/{request_id}/confirm", status_code=201)
 def confirm_plan(
     request_id: UUID, payload: ConfirmRequest, response: Response, db: DB, actor: Actor,
     key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)],
 ) -> PublicationResult:
-    payload_hash = fingerprint({"request_id": request_id, "option_id": payload.option_id})
+    operation_payload = {"request_id": request_id, "option_id": payload.option_id}
+    if payload.base_plan_version_id is not None:
+        operation_payload["base_plan_version_id"] = payload.base_plan_version_id
+    payload_hash = fingerprint(operation_payload)
     lock_client(db, actor)
-    request, option, accepted = confirmation(db, actor, request_id, payload.option_id, key, payload_hash)
+    request, option, accepted = confirmation(
+        db, actor, request_id, payload.option_id, key, payload_hash, payload.base_plan_version_id,
+    )
     if accepted:
         record_operation(db, actor, key, payload_hash, accepted.plan_version_id)
         db.commit()
         response.status_code = 200
         return accepted
 
-    reject_existing_plan(db, actor)
+    check_publication_base(db, actor, request)
     versions = request.input_versions.copy()
     sessions = [PlanSession.model_validate(item) for item in option.snapshot]
     db.rollback()
@@ -124,13 +154,15 @@ def confirm_plan(
 
     # A concurrent accepted choice takes precedence over a delayed external failure.
     lock_client(db, actor)
-    request, option, accepted = confirmation(db, actor, request_id, payload.option_id, key, payload_hash)
+    request, option, accepted = confirmation(
+        db, actor, request_id, payload.option_id, key, payload_hash, payload.base_plan_version_id,
+    )
     if accepted:
         record_operation(db, actor, key, payload_hash, accepted.plan_version_id)
         db.commit()
         response.status_code = 200
         return accepted
-    reject_existing_plan(db, actor)
+    check_publication_base(db, actor, request)
     if validation_error:
         raise validation_error
     version = persist_version(db, actor, request, option, inputs, validation)
