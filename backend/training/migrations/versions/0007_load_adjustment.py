@@ -34,6 +34,11 @@ def upgrade():
 
 
 def downgrade():
+    old_schema_cannot_store_requests = op.get_bind().scalar(sa.text(
+        "SELECT EXISTS (SELECT 1 FROM plan_requests WHERE mode = 'adjust_load')"
+    ))
+    if old_schema_cannot_store_requests:
+        raise RuntimeError("Training cannot downgrade to 0006 while load adjustment requests are stored")
     op.drop_constraint(STATUS_CONSTRAINT, "plan_requests", type_="check")
     op.create_check_constraint(STATUS_CONSTRAINT, "plan_requests", LEGACY_STATUS)
     op.drop_constraint(MODE_CONSTRAINT, "plan_requests", type_="check")

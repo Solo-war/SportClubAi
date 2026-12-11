@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from backend.common import ApiError
 from backend.plan_contract import ConfirmRequest, PlanSession, PublicationResult
-from backend.training.load_adjustment import confirm_adjustment_basis
+from backend.training.load_adjustment import check_adjustment_inputs, confirm_adjustment_basis
 from backend.training.locking import lock_client
 from backend.training.models import (
     OperationKey, Plan, PlanExecutionCheck, PlanItem, PlanOption, PlanSessionRow, PlanVersion,
@@ -143,6 +143,7 @@ def confirm_plan(
         return accepted
 
     check_publication_base(db, actor, request)
+    adjusting_load = request.mode == "adjust_load"
     versions = request.input_versions.copy()
     sessions = [PlanSession.model_validate(item) for item in option.snapshot]
     db.rollback()
@@ -151,6 +152,8 @@ def confirm_plan(
         inputs = load_validation_inputs(actor, sessions)
         if inputs.versions.model_dump(mode="json") != versions:
             raise ApiError(409, "STALE_OPTIONS", "Условия подбора изменились. Пересчитайте варианты")
+        if adjusting_load:
+            check_adjustment_inputs(inputs)
     except ApiError as error:
         if error.payload["error"]["code"] == "PROFILE_INCOMPLETE":
             validation_error = ApiError(409, "STALE_OPTIONS", "Анкета изменилась. Пересчитайте варианты")

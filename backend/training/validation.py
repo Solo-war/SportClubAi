@@ -37,6 +37,13 @@ def load_validation_inputs(actor: UUID, sessions: list[PlanSession]) -> Validati
     )
 
 
+def require_current_context(inputs: ValidationInputs) -> None:
+    current = fetch_plan_context(inputs.context.client_id)
+    if (current.readiness != "ready" or current.context_version != inputs.versions.context_version
+            or current.profile_version != inputs.versions.profile_version):
+        raise ApiError(409, "STALE_OPTIONS", "Анкета изменилась. Пересчитайте варианты")
+
+
 def validate_with_review(db: Session, inputs: ValidationInputs, sessions: list[PlanSession]) -> PlanValidation:
     catalog = apply_review_evidence(db, inputs.context, inputs.catalog)
     return validate_saved_plan(inputs.context, sessions, catalog)

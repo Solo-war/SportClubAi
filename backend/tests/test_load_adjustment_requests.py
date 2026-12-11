@@ -1,5 +1,6 @@
 import os
 from datetime import datetime, timedelta, timezone
+from subprocess import CalledProcessError
 from uuid import uuid4
 
 import httpx
@@ -10,6 +11,13 @@ from backend.tests.test_current_plan import PATH as CURRENT, published
 from backend.tests.test_plan_requests import PATH, compose
 from backend.tests.test_staff_reviews import log_in, seed_account
 from backend.tests.test_workout_journal import WORKOUTS, record, workout
+
+
+def run_in_training(script, *args):
+    try:
+        compose("exec", "-T", "training", "python", "-c", script, *args)
+    except CalledProcessError as error:
+        pytest.fail(error.stderr.strip(), pytrace=False)
 
 
 def recorded(web, fixtures, *, rpe=8, high_fatigue=None):
@@ -144,11 +152,13 @@ from backend.training.main import app
 
 app.dependency_overrides[check_session] = uuid4
 with TestClient(app) as client:
-    for policy in (None, '', 'production'):
-        if policy is None:
-            os.environ.pop('LOAD_ADJUSTMENT_POLICY', None)
-        else:
-            os.environ['LOAD_ADJUSTMENT_POLICY'] = policy
+    for policy, source in ((None, 'synthetic'), ('', 'synthetic'), ('production', 'synthetic'),
+                           ('demo', None), ('demo', 'owl_v2_2')):
+        for name, value in (('LOAD_ADJUSTMENT_POLICY', policy), ('PLAN_CATALOG_SOURCE', source)):
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
         journal = client.get('/api/v1/workouts')
         assert journal.status_code == 200 and not journal.json().get('load_adjustment_enabled'), journal.text
         proposal = client.post('/api/v1/plans/requests', headers={'Idempotency-Key': 'disabled'}, json={
@@ -157,4 +167,51 @@ with TestClient(app) as client:
         assert proposal.status_code == 409, proposal.text
         assert proposal.json()['error']['code'] == 'LOAD_ADJUSTMENT_DISABLED', proposal.text
 """
-    compose("exec", "-T", "training", "python", "-c", script)
+    run_in_training(script)
+
+
+def test_generation_replays_peer_before_reading_a_superseded_base(signed_in, fixtures):
+    _, _, saved = recorded(signed_in, fixtures)
+    workout_id = saved["workout_id"]
+    actor = sql(f"SELECT client_id FROM workout_sessions WHERE id='{workout_id}'")[0]["client_id"]
+    script = """
+import sys
+from unittest.mock import patch
+from uuid import UUID
+from starlette.testclient import TestClient
+from backend.training import plan_requests
+from backend.training.clients import check_session
+from backend.training.main import app
+
+actor, version_id, workout_id = sys.argv[1:]
+app.dependency_overrides[check_session] = lambda: UUID(actor)
+path = '/api/v1/plans/requests'
+payload = {'mode': 'adjust_load', 'base_plan_version_id': version_id, 'workout_id': workout_id}
+headers = {'Idempotency-Key': 'generation-interleaving'}
+replay = plan_requests.replay
+winner = None
+
+with TestClient(app) as client:
+    def peer_after_replay(*args):
+        global winner
+        result = replay(*args)
+        if winner is None:
+            assert result is None
+            with patch.object(plan_requests, 'replay', replay):
+                drafted = client.post(path, json=payload, headers=headers)
+                assert drafted.status_code == 201, drafted.text
+                draft = drafted.json()
+                response = client.post(f"{path}/{draft['request_id']}/confirm", json={
+                    'base_plan_version_id': version_id, 'option_id': draft['options'][0]['option_id'],
+                }, headers={'Idempotency-Key': 'peer-confirm'})
+                assert response.status_code == 201, response.text
+                winner = draft['request_id']
+        return result
+
+    with patch.object(plan_requests, 'replay', peer_after_replay):
+        response = client.post(path, json=payload, headers=headers)
+        assert response.status_code == 200, response.text
+        assert response.json()['request_id'] == winner
+        assert response.json()['confirmation']['version_status'] == 'active'
+"""
+    run_in_training(script, actor, saved["plan_version_id"], workout_id)

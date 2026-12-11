@@ -14,7 +14,9 @@ from backend.plan_contract import GenerateRequest, InputVersions, PlanRequestRes
 from backend.training.calculation import calculate_plan, matching_templates
 from backend.training.clients import check_session, fetch_plan_context
 from backend.training.db import database
-from backend.training.load_adjustment import calculate_adjustment, require_adjustment_basis, require_demo_policy
+from backend.training.load_adjustment import (
+    calculate_adjustment, check_adjustment_inputs, require_adjustment_basis, require_demo_policy,
+)
 from backend.training.locking import lock_client
 from backend.training.models import OperationKey, PlanOption, PlanRequest, PlanVersion, ReviewDecision, ReviewRequest
 from backend.training.replacement import (
@@ -144,6 +146,10 @@ def generate_adjustment(
 ) -> tuple[PlanRequestResult, bool]:
     from backend.training.current_plan import snapshot
 
+    lock_client(db, actor)
+    existing = replay(db, actor, actor, key, payload_hash)
+    if existing is not None:
+        return existing, True
     policy = require_demo_policy()
     version_id, workout_id = payload.base_plan_version_id, payload.workout_id
     require_adjustment_basis(db, actor, version_id, workout_id)
@@ -154,6 +160,7 @@ def generate_adjustment(
     input_error = None
     try:
         validation_inputs = load_validation_inputs(actor, current.sessions)
+        check_adjustment_inputs(validation_inputs)
     except ApiError as error:
         input_error = error
 

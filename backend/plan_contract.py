@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 Level = Literal["beginner", "intermediate", "experienced"]
 ResultStatus = Literal["options_ready", "no_options", "review_required"]
 PlanMode = Literal["new_plan", "replace_item", "adjust_load"]
+SYNTHETIC_CATALOG_SOURCE = "synthetic"
 ReviewOutcome = Literal["candidate_evidence_confirmed", "changes_required"]
 Positive = Annotated[int, Field(gt=0)]
 NonNegative = Annotated[int, Field(ge=0)]

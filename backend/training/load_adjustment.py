@@ -9,12 +9,12 @@ from sqlalchemy.orm import Session
 
 from backend.common import ApiError
 from backend.plan_contract import (
-    CurrentPlan, Explanation, LoadAdjustmentDetails, LoadChange, PlanOption, PlanSession, Prescription,
+    SYNTHETIC_CATALOG_SOURCE, CurrentPlan, Explanation, LoadAdjustmentDetails, LoadChange, PlanOption, PlanSession, Prescription,
     ValidationInputs,
 )
 from backend.training.models import Plan, PlanOption as PlanOptionRow, PlanVersion
 from backend.training.replacement import level_distance
-from backend.training.validation import validate_with_review
+from backend.training.validation import require_current_context, validate_with_review
 from backend.training.workout_models import ExerciseResult, WorkoutSession
 
 
@@ -37,13 +37,21 @@ class LoadSignal:
 
 
 def load_adjustment_enabled() -> bool:
-    return os.environ.get("LOAD_ADJUSTMENT_POLICY") == "demo"
+    return (os.environ.get("LOAD_ADJUSTMENT_POLICY") == "demo"
+            and os.environ.get("PLAN_CATALOG_SOURCE") == SYNTHETIC_CATALOG_SOURCE)
 
 
 def require_demo_policy() -> LoadPolicy:
     if not load_adjustment_enabled():
         raise ApiError(409, "LOAD_ADJUSTMENT_DISABLED", "Демонстрационный пересмотр нагрузки отключён")
     return DEMO_POLICY
+
+
+def check_adjustment_inputs(inputs: ValidationInputs) -> None:
+    if inputs.catalog.source != SYNTHETIC_CATALOG_SOURCE:
+        raise ApiError(409, "LOAD_ADJUSTMENT_DISABLED", "Для демонстрационного пересмотра нужен учебный каталог")
+    # Catalog may have answered against a questionnaire revision that has since changed.
+    require_current_context(inputs)
 
 
 def evaluate_load_signal(
@@ -86,8 +94,10 @@ def require_adjustment_basis(
     if version_row is None or workout is None:
         raise ApiError(404, "NOT_FOUND", "Тренировка или версия плана не найдена")
     version, current_version_id = version_row
-    if current_version_id != version_id or version.status not in {"active", "paused"}:
+    if current_version_id != version_id:
         raise ApiError(409, "STALE_OPTIONS", "Текущая версия плана изменилась")
+    if version.status != "active":
+        raise ApiError(409, "STALE_OPTIONS", "Для пересмотра нагрузки нужна активная версия плана")
 
     latest = db.scalar(
         select(WorkoutSession.id)

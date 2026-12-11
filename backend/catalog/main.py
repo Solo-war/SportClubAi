@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import Depends, Response
 
 from backend.common import ApiError, application, internal
-from backend.plan_contract import Candidate, CatalogEvaluation, EvaluateCandidatesRequest
+from backend.plan_contract import Candidate, CatalogEvaluation, EvaluateCandidatesRequest, SYNTHETIC_CATALOG_SOURCE
 
 app = application()
 FIXTURES = Path(__file__).parents[1] / "demo" / "fixtures.json"
@@ -95,7 +95,7 @@ def evaluate_candidates(request: EvaluateCandidatesRequest) -> CatalogEvaluation
         requested = list(dict.fromkeys(request.exercise_iris))
         return CatalogEvaluation(
             catalog_version=catalog["catalog_version"],
-            source=catalog["source"],
+            source=SYNTHETIC_CATALOG_SOURCE,
             candidates=[Candidate.model_validate(entries[iri]) for iri in requested if iri in entries],
             unknown_iris=[iri for iri in requested if iri not in entries],
         )
