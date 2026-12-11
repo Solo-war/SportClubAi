@@ -105,15 +105,9 @@ def calculate_replacement(
         positions = original_session.positions.copy()
         positions[position_index] = original.model_copy(update={
             "exercise_iri": iri, "display_name": candidate.display_name if candidate else None,
-            "estimated_position_minutes": (candidate.estimated_position_minutes if candidate else None) or 1,
         })
         sessions = base_sessions.copy()
-        sessions[session_index] = original_session.model_copy(update={
-            "positions": positions,
-            "estimated_total_minutes": original_session.overhead_minutes + sum(
-                position.estimated_position_minutes for position in positions
-            ),
-        })
+        sessions[session_index] = original_session.model_copy(update={"positions": positions})
         validation = validate_saved_plan(context, sessions, catalog)
         if validation.result != "passed":
             details = unchanged.copy()
@@ -132,6 +126,18 @@ def calculate_replacement(
                 pending_reasons.update(detail.code for detail in details)
             continue
 
+        sessions = [
+            session.model_copy(update={
+                "estimated_total_minutes": minutes,
+                "positions": [
+                    position.model_copy(update={
+                        "estimated_position_minutes": candidates[position.exercise_iri].estimated_position_minutes,
+                    })
+                    for position in session.positions
+                ],
+            })
+            for session, minutes in zip(sessions, validation.estimated_session_minutes, strict=True)
+        ]
         preferred = context.answers.preferred_session_minutes
         template = candidate_templates[iri] if candidate_templates is not None else None
         level = template.template_level if template else context.profile.training_level

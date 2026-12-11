@@ -173,3 +173,22 @@ def test_catalog_failure_does_not_save_replacement_or_consume_key(signed_in, bas
         compose("start", "catalog")
     compose("up", "-d", "--wait", "--no-deps", "catalog")
     assert replacement(signed_in, base_plan).status_code == 201
+
+
+def test_replacement_uses_current_catalog_durations_in_every_session(signed_in, base_plan, fixtures):
+    changed = deepcopy(fixtures)
+    changed["synthetic_catalog"]["catalog_version"] = "replacement-updated-duration"
+    changed["synthetic_catalog"]["entries"][0]["estimated_position_minutes"] = 26
+    replace_catalog(changed)
+    try:
+        response = replacement(signed_in, base_plan)
+        assert response.status_code == 201, response.text
+        option = response.json()["options"][0]
+        swapped, preserved = option["sessions"]
+        assert swapped["estimated_total_minutes"] == 34
+        assert preserved["estimated_total_minutes"] == 29
+        assert preserved["positions"][0]["estimated_position_minutes"] == 26
+        assert preserved["positions"][0]["prescription"] == base_plan["sessions"][1]["positions"][0]["prescription"]
+        assert option["explanation"]["total_preference_distance"] == 13
+    finally:
+        replace_catalog(fixtures)

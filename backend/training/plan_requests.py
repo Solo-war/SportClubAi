@@ -118,7 +118,14 @@ def find_or_create_review(db, request, context, versions, calculation):
             dedupe_key=dedupe_key, status="open", review_revision=1, reason_codes=[calculation.reason_code],
         ).on_conflict_do_nothing(index_elements=[ReviewRequest.dedupe_key]).returning(ReviewRequest.id)
     )
-    return inserted or db.scalar(select(ReviewRequest.id).where(ReviewRequest.dedupe_key == dedupe_key))
+    if inserted is not None:
+        return inserted
+    existing = db.scalar(select(ReviewRequest).where(ReviewRequest.dedupe_key == dedupe_key))
+    original = db.get(PlanRequest, existing.first_request_id)
+    if original.context_snapshot is None and original.input_versions == request.input_versions:
+        # Legacy requests have no snapshot. Restore it only from an exact version match.
+        original.context_snapshot = request.context_snapshot
+    return existing.id
 
 
 def generate_for_client(

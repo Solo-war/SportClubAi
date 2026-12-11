@@ -291,3 +291,16 @@ def test_review_catalog_failure_does_not_consume_resolution_key(review_setup):
     finally:
         compose("up", "-d", "--wait", "--no-deps", "catalog")
     assert resolve(staff, original, EVIDENCE).status_code == 200
+
+
+def test_recalculation_restores_review_scope_for_legacy_request(signed_in, review_setup):
+    original, _, staff, _ = review_setup
+    sql(f"UPDATE plan_requests SET context_snapshot=NULL WHERE id='{original['request_id']}'")
+    fresh = generate(signed_in, "recalculate-legacy")
+    assert fresh.status_code == 201, fresh.text
+    assert review_id(fresh.json()) == review_id(original)
+    task = staff.get(REVIEWS).json()["items"][0]
+    assert task["first_request_id"] == original["request_id"]
+    assert task["limitation_iris"] == [KNEE]
+    accepted = resolve(staff, original, EVIDENCE)
+    assert accepted.status_code == 200, accepted.text
