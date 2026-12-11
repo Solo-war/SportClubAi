@@ -1,0 +1,9 @@
+efff94d617c0bc48edfef131b0ad2fd6e811bf62d653673fd31cce785b8c86ac  /frontend-dist/index.html
+2e57fb19e4b5f1e7fd1d58a22300e5fe55c49ce86e0c59187ff201f38dccf400  /frontend-dist/assets/index-D-bfK2Pl.js
+881ea17b57a431e4086349d6455b3b32523670f60c56341f271b90f9f8ecdeb9  /frontend-dist/assets/index-DATpyAG2.css
+total 24
+drwxr-xr-x    3 root     root          4096 Dec 10 19:25 .
+drwxr-xr-x    1 root     root          4096 Dec 10 19:25 ..
+drwxr-xr-x    2 root     root          4096 Dec 10 19:25 assets
+-rw-rw-r--    1 root     root          4286 Dec 10 19:25 favicon.ico
+-rw-r--r--    1 root     root           439 Dec 10 19:25 index.html

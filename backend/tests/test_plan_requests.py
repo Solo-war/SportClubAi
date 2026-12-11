@@ -51,6 +51,18 @@ with Session() as db:
     return json.loads(compose("exec", "-T", "training", "python", "-c", script, request_id).stdout)
 
 
+def get_generation_counts():
+    script = """
+import json
+from sqlalchemy import text
+from backend.training.db import Session
+with Session() as db:
+    print(json.dumps([db.execute(text(f"select count(*) from {table}")).scalar_one()
+                      for table in ("plan_requests", "plan_review_requests", "plan_operation_keys")]))
+"""
+    return json.loads(compose("exec", "-T", "training", "python", "-c", script).stdout)
+
+
 def test_s01_saved_snapshot(signed_in, fixtures):
     completed = complete(signed_in, fixtures)
     first = generate(signed_in)
@@ -87,6 +99,33 @@ def test_s04_exact_and_new_key(signed_in, fixtures):
     assert get_counts(a["request_id"]) == [2, 1, 2]
 
 
+def test_known_conflict_diagnostics_include_limitation_iri_and_dedupe_review(signed_in, fixtures):
+    import copy
+    from backend.tests.publication_helpers import replace_catalog
+
+    iri = "http://www.example.org/sports-club-ai#KneeInjury"
+    changed = copy.deepcopy(fixtures)
+    changed["synthetic_catalog"]["catalog_version"] = "demo-synthetic-known-conflict"
+    for candidate in changed["synthetic_catalog"]["entries"]:
+        candidate["known_contraindication_iris"] = [iri]
+    replace_catalog(changed)
+    try:
+        complete(signed_in, fixtures, limitations_status="declared", limitation_iris=[iri])
+        first = generate(signed_in, "conflict-one")
+        second = generate(signed_in, "conflict-two")
+        assert first.status_code == second.status_code == 201
+        result = first.json()
+        assert result["options"] == []
+        assert any(
+            item["code"] == "KNOWN_CONTRAINDICATION" and item["limitation_iri"] == iri
+            for item in result["diagnostics"]
+        )
+        assert result["review"]["status"] == "open"
+        assert second.json()["review"]["review_request_id"] == result["review"]["review_request_id"]
+    finally:
+        replace_catalog(fixtures)
+
+
 def test_s06_incomplete(signed_in, fixtures):
     completed = complete(signed_in, fixtures)
     draft = save(signed_in, {"limitations_status": "unknown"}, "draft").json()
@@ -103,11 +142,13 @@ def test_s06_incomplete(signed_in, fixtures):
 
 def test_s07_retry_after_recovery(signed_in, fixtures):
     complete(signed_in, fixtures)
+    before = get_generation_counts()
     compose("stop", "catalog")
     try:
         failed = generate(signed_in)
         assert failed.status_code == 503
         assert failed.json()["error"]["code"] == "CATALOG_UNAVAILABLE"
+        assert get_generation_counts() == before
     finally:
         compose("start", "catalog")
     for _ in range(25):
@@ -168,6 +209,8 @@ def test_clients_outage_preserves_logical_attempt(signed_in, fixtures):
         assert failed.json()["error"]["code"] == "PROFILE_SERVICE_UNAVAILABLE"
     finally:
         compose("start", "clients")
+        # Docker may assign a new address while the service is stopped.
+        compose("exec", "-T", "gateway", "nginx", "-s", "reload")
     for _ in range(25):
         result = generate(signed_in)
         if result.status_code != 503:

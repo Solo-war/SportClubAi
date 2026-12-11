@@ -13,9 +13,19 @@ const error = ref(null)
 const pending = ref(false)
 const selectedId = ref(null)
 const confirmationError = ref(null)
+const replacementContext = ref(null)
+const loadContext = ref(null)
+const terminalLoadCodes = new Set(['STALE_OPTIONS', 'LOAD_ADJUSTMENT_DISABLED', 'OPTION_NOT_ELIGIBLE'])
 let operation = 0
 
 const reasons = {
+  HIGH_RPE: 'Высокая оценка усилия в записи тренировки.',
+  HIGH_FATIGUE: 'Отмечена сильная усталость после тренировки.',
+  WORKOUT_NOT_CURRENT: 'Запись относится к прежней версии плана. Выберите тренировку из актуальной версии.',
+  WORKOUT_TOO_OLD: 'Запись тренировки устарела для пересмотра нагрузки.',
+  LOAD_SIGNALS_UNKNOWN: 'Недостаточно сведений об усилии и усталости',
+  NO_LOAD_SIGNAL: 'Нет сигнала по имеющимся данным.',
+  NO_ADJUSTABLE_LOAD: 'Для этой записи не удалось подобрать допустимое изменение нагрузки.',
   SESSION_TIME_LIMIT_EXCEEDED: 'Варианты превышают лимит длительности занятия.',
   NO_TEMPLATE_FOR_GOAL: 'Для этой цели и числа занятий пока нет шаблона.',
   KNOWN_CONTRAINDICATION: 'Есть конфликт с указанным ограничением.',
@@ -31,6 +41,44 @@ function optionTitle(option) {
   const min = Math.min(...minutes)
   const max = Math.max(...minutes)
   return `Вариант на ${min === max ? min : `${min}–${max}`} минут`
+}
+
+function metricText(value) {
+  if (!value) return 'не указано'
+  return value.kind === 'timed' ? `${value.duration_seconds} секунд` : `${value.reps} повторений`
+}
+
+function prescriptionText(value) {
+  if (!value) return 'не указано'
+  return `${value.sets} подхода · ${metricText(value)}${value.rest_seconds == null ? '' : ` · отдых ${value.rest_seconds} секунд`}`
+}
+
+function limitationLabel(iri) {
+  const fragment = iri?.split(/[\/#]/).filter(Boolean).pop() ?? ''
+  return fragment.replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, '$1 $2')
+}
+
+function diagnosticStatus(status) {
+  return status === 'excluded' ? 'Исключено' : 'Нужна проверка'
+}
+
+function visibleDiagnostics() {
+  return (result.value?.diagnostics ?? []).filter((diagnostic) => (
+    result.value.options.length > 0
+    || diagnostic.code !== result.value.review?.reason_code
+    || (diagnostic.code === 'KNOWN_CONTRAINDICATION' && diagnostic.limitation_iri)
+  ))
+}
+
+function diagnosticExplanation(diagnostic) {
+  if (diagnostic.code === result.value?.review?.reason_code && diagnostic.limitation_iri) {
+    return `Совпадение с ограничением ${limitationLabel(diagnostic.limitation_iri)} (${diagnostic.limitation_iri}).`
+  }
+  return reasons[diagnostic.code] ?? 'Для позиции нужна дополнительная проверка.'
+}
+
+function terminalLoadFailure() {
+  return result.value?.mode === 'adjust_load' && confirmationError.value && terminalLoadCodes.has(confirmationError.value.code)
 }
 
 async function act(action) {
@@ -56,24 +104,48 @@ function load() {
   })
 }
 
+function readReplacementContext() {
+  const query = route.query
+  if (query.mode === 'replace_item' && query.base_plan_version_id && query.item_id) {
+    replacementContext.value = { mode: 'replace_item', base_plan_version_id: String(query.base_plan_version_id), item_id: String(query.item_id), item_name: String(query.item_name ?? '') }
+  } else replacementContext.value = null
+  if (query.mode === 'adjust_load' && query.base_plan_version_id && query.workout_id) {
+    loadContext.value = { mode: 'adjust_load', base_plan_version_id: String(query.base_plan_version_id), workout_id: String(query.workout_id) }
+  } else loadContext.value = null
+}
+
+function replacementUrl() {
+  const context = result.value ?? replacementContext.value
+  if (context?.mode !== 'replace_item') return '/app/plans/new'
+  return { path: '/app/plans/new', query: { mode: 'replace_item', base_plan_version_id: context.base_plan_version_id, item_id: context.item_id, item_name: context.item_name ?? '' } }
+}
+
 function generate() {
   if (pending.value) return
   return act(async (isCurrent) => {
-    const key = sessionStorage.getItem(attemptStorage) ?? crypto.randomUUID()
-    sessionStorage.setItem(attemptStorage, key)
+    const requestBody = loadContext.value
+      ? { ...loadContext.value }
+      : replacementContext.value
+        ? { mode: 'replace_item', base_plan_version_id: replacementContext.value.base_plan_version_id, item_id: replacementContext.value.item_id }
+        : { mode: 'new_plan' }
+    const storage = `${attemptStorage}:${requestBody.mode}:${requestBody.base_plan_version_id ?? 'new'}:${requestBody.item_id ?? requestBody.workout_id ?? 'new'}`
+    const key = sessionStorage.getItem(storage) ?? crypto.randomUUID()
+    sessionStorage.setItem(storage, key)
     const data = await api(endpoint, {
       method: 'POST',
       headers: { 'Idempotency-Key': key },
-      body: { mode: 'new_plan' },
+      body: requestBody,
     })
     if (!isCurrent()) return
-    sessionStorage.removeItem(attemptStorage)
-    await router.push(`/app/plans/requests/${data.request_id}`)
+    sessionStorage.removeItem(storage)
+    const url = `/app/plans/requests/${data.request_id}`
+    if (loadContext.value) await router.replace(url)
+    else await router.push(url)
   })
 }
 
 async function confirmSelection() {
-  if (pending.value || !selectedId.value || !result.value) return
+  if (pending.value || !selectedId.value || !result.value || terminalLoadFailure()) return
   const optionId = selectedId.value
   const requestId = result.value.request_id
   confirmationError.value = null
@@ -83,11 +155,14 @@ async function confirmSelection() {
     sessionStorage.setItem(storage, key)
     try {
       await api(`${endpoint}/${requestId}/confirm`, {
-        method: 'POST', headers: { 'Idempotency-Key': key }, body: { option_id: optionId },
+        method: 'POST', headers: { 'Idempotency-Key': key }, body: ['replace_item', 'adjust_load'].includes(result.value.mode)
+          ? { option_id: optionId, base_plan_version_id: result.value.base_plan_version_id }
+          : { option_id: optionId },
       })
       sessionStorage.removeItem(storage)
       if (isCurrent()) await router.push('/app/plans/current')
     } catch (failure) {
+      if (result.value.mode === 'adjust_load' && terminalLoadCodes.has(failure.code)) sessionStorage.removeItem(storage)
       if (isCurrent()) confirmationError.value = failure
       throw failure
     }
@@ -96,27 +171,38 @@ async function confirmSelection() {
 
 onBeforeUnmount(() => { operation += 1 })
 
-watch(() => route.params.requestId, (id) => {
+watch(() => route.fullPath, () => {
+  const id = route.params.requestId;
   operation += 1
   result.value = null
   error.value = null
   selectedId.value = null
   confirmationError.value = null
   pending.value = false
+  readReplacementContext()
   if (id) void load()
+  else if (loadContext.value) void generate()
 }, { immediate: true })
 </script>
 
 <template>
-  <main class="cabinet">
+  <main class="cabinet request-page">
+    <p class="request-eyebrow">План тренировок</p>
     <h1>Варианты плана</h1>
+    <p v-if="replacementContext" class="request-intro">Заменить: {{ replacementContext.item_name || replacementContext.item_id }}</p>
+    <p v-else-if="loadContext || result?.mode === 'adjust_load'" class="request-intro">Пересмотр нагрузки по записи тренировки.</p>
+    <p v-else class="request-intro">Сравните длительность и состав занятий перед подтверждением.</p>
     <p v-if="pending" role="status">{{ route.params.requestId ? 'Загружаем результат…' : 'Подбираем варианты…' }}</p>
     <div v-if="error" role="alert">
       <p>{{ error.message }}</p>
       <RouterLink v-if="error.code === 'PROFILE_INCOMPLETE'" to="/app/questionnaire">Открыть анкету</RouterLink>
       <RouterLink v-else-if="['REQUEST_ALREADY_CONFIRMED', 'PLAN_ALREADY_EXISTS'].includes(error.code)" to="/app/plans/current">Открыть текущий план</RouterLink>
+      <RouterLink v-else-if="error.code === 'STALE_OPTIONS' && replacementContext" to="/app/plans/current">Открыть актуальный план и выбрать позицию снова</RouterLink>
+      <RouterLink v-else-if="loadContext && terminalLoadCodes.has(error.code)" to="/app/workouts">Открыть журнал и пересчитать</RouterLink>
       <template v-else-if="confirmationError">
-        <RouterLink v-if="error.code === 'STALE_OPTIONS'" to="/app/plans/new">Пересчитать варианты</RouterLink>
+        <RouterLink v-if="error.code === 'STALE_OPTIONS' && result?.mode === 'replace_item'" to="/app/plans/current">Открыть актуальный план и выбрать позицию снова</RouterLink>
+        <RouterLink v-else-if="terminalLoadFailure()" to="/app/workouts">Открыть журнал и пересчитать</RouterLink>
+        <RouterLink v-else-if="error.code === 'STALE_OPTIONS'" to="/app/plans/new">Пересчитать варианты</RouterLink>
         <button v-else type="button" :disabled="pending" @click="confirmSelection">Повторить подтверждение</button>
       </template>
       <button v-else-if="error.status !== 404" type="button" @click="route.params.requestId ? load() : generate()">
@@ -125,20 +211,54 @@ watch(() => route.params.requestId, (id) => {
     </div>
 
     <button v-if="!route.params.requestId && !pending && !error" type="button" @click="generate">
-      Подобрать варианты
+      {{ loadContext ? 'Пересмотреть нагрузку' : replacementContext ? 'Подобрать замену' : 'Подобрать варианты' }}
     </button>
 
     <template v-if="result">
       <p v-if="result.confirmation"><RouterLink to="/app/plans/current">План подтверждён. Открыть текущий план</RouterLink></p>
+      <section v-if="result.mode === 'adjust_load' && result.load_adjustment" class="form-panel diagnostics" aria-label="Основание пересмотра нагрузки">
+        <h2>Основание пересмотра</h2>
+        <h3 v-if="result.status === 'no_options'">Нет допустимого изменения нагрузки</h3>
+        <h3 v-else-if="result.status === 'needs_info'">Уточните запись тренировки</h3>
+        <p>Версия плана {{ result.load_adjustment.base_version_no }} · <time :datetime="result.load_adjustment.started_at">{{ new Date(result.load_adjustment.started_at).toLocaleString('ru-RU') }}</time></p>
+        <p>RPE {{ result.load_adjustment.rpe ?? 'не указано' }} · Сильная усталость: {{ result.load_adjustment.high_fatigue === null ? 'не указано' : result.load_adjustment.high_fatigue ? 'да' : 'нет' }}</p>
+        <p>Учебная политика {{ result.load_adjustment.policy_version }}</p>
+        <ul><li v-for="code in result.load_adjustment.reason_codes" :key="code">{{ reasons[code] ?? code }}</li></ul>
+        <ul v-if="result.load_adjustment.changes.length">
+          <li v-for="change in result.load_adjustment.changes" :key="change.item_id">
+            <strong>{{ change.display_name ?? change.exercise_iri }}</strong>: {{ prescriptionText(change.before) }} → {{ prescriptionText(change.after) }}
+          </li>
+        </ul>
+      </section>
+      <section v-if="visibleDiagnostics().length" class="form-panel diagnostics" aria-label="Причины проверки вариантов">
+        <h2>Проверка вариантов</h2>
+        <ul>
+          <li
+            v-for="(diagnostic, index) in visibleDiagnostics()"
+            :key="`${diagnostic.exercise_iri}-${diagnostic.code}-${index}`"
+            :class="diagnostic.status === 'excluded' ? 'diagnostic-excluded' : 'diagnostic-review'"
+          >
+            <strong>{{ diagnosticStatus(diagnostic.status) }}:</strong>
+            {{ diagnosticExplanation(diagnostic) }}
+            <span v-if="diagnostic.limitation_iri">
+              <template v-if="diagnostic.code !== result.review?.reason_code">
+                Ограничение: {{ limitationLabel(diagnostic.limitation_iri) }}
+                (<code>{{ diagnostic.limitation_iri }}</code>).
+              </template>
+            </span>
+          </li>
+        </ul>
+      </section>
       <div v-if="result.options.length" class="result-grid">
         <article
           v-for="option in result.options"
           :key="option.option_id"
-          class="form-panel"
+          class="form-panel result-option"
           :class="{ 'selected-option': selectedId === option.option_id }"
         >
+          <span class="option-label">Продолжительность занятия</span>
           <h2>{{ optionTitle(option) }}</h2>
-          <div>Уровень шаблона: {{ levels[option.template_level] }}</div>
+          <div class="option-level">Уровень шаблона: {{ levels[option.template_level] }}</div>
           <div v-if="option.explanation.preferred_session_minutes !== null">
             Отклонение от предпочтительной длительности за неделю:
             {{ option.explanation.total_preference_distance }} мин.
@@ -161,29 +281,55 @@ watch(() => route.params.requestId, (id) => {
           </div>
         </article>
       </div>
-      <div v-else class="form-panel">
+      <div v-if="result.review" class="form-panel review-panel" :class="result.review.status === 'resolved' ? 'review-resolved' : 'review-open'">
         <p>{{ reasons[result.review.reason_code] ?? 'Подходящие варианты пока недоступны.' }}</p>
         <p>{{ result.review.status === 'resolved' ? 'Проверка завершена' : 'Передано сотруднику для проверки' }}</p>
+        <p v-if="result.review.outcome === 'changes_required'">Сотрудник просит уточнить сведения анкеты. После изменения условий запустите расчёт ещё раз.</p>
         <RouterLink to="/app/questionnaire">Изменить условия анкеты</RouterLink>
       </div>
     </template>
 
-    <p v-if="selectedId && !result?.confirmation">
-      <button type="button" :disabled="pending" @click="confirmSelection">Подтвердить план</button>
+    <p v-if="selectedId && !result?.confirmation && !terminalLoadFailure()">
+      <button type="button" :disabled="pending" @click="confirmSelection">{{ result?.mode === 'adjust_load' ? 'Подтвердить изменение нагрузки' : 'Подтвердить план' }}</button>
     </p>
     <p v-if="route.params.requestId && !result?.confirmation">
-      <RouterLink to="/app/plans/new">{{ result?.review?.status === 'resolved' ? 'Пересчитать' : 'Новый подбор' }}</RouterLink>
+      <RouterLink :to="result?.mode === 'adjust_load' ? '/app/workouts' : replacementUrl()">{{ result?.mode === 'adjust_load' ? 'Вернуться к журналу' : result?.review?.status === 'resolved' && result?.mode === 'replace_item' ? 'Пересчитать' : 'Новый подбор' }}</RouterLink>
     </p>
     <p><RouterLink to="/app/profile">Вернуться к профилю</RouterLink></p>
   </main>
 </template>
 
 <style scoped>
+.request-page { width: min(100% - 2rem, 68rem); }
+.request-eyebrow, .option-label { color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.request-eyebrow { margin: 0 0 .75rem; }
+.request-intro { margin: -.25rem 0 1.75rem; color: var(--text-muted); }
 .result-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
   gap: 1rem;
 }
+
+.result-option { min-width: 0; align-content: start; }
+.result-option h2 { color: var(--text-primary); font-size: clamp(1.7rem, 3vw, 2.4rem); line-height: 1.12; }
+.option-level { color: var(--text-muted); }
+.result-option > div:not(.form-actions) { overflow-wrap: anywhere; }
+.result-option .form-actions { align-items: center; margin-top: auto; }
+.result-option button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: #172019; font-weight: 750; }
+.result-option button[aria-pressed='false'] { border-color: var(--accent); color: var(--accent); }
+.result-option .sessions { display: grid; min-width: 0; gap: .75rem; margin-block: .25rem; }
+.sessions li { min-width: 0; overflow-wrap: anywhere; }
+.sessions > li { padding: .8rem 1rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface-elevated); }
+.sessions ul { margin-top: .35rem; }
+.diagnostics { margin-block: 1rem; }
+.diagnostics ul { display: grid; gap: .65rem; margin: 0; padding: 0; list-style: none; }
+.diagnostics li { padding: .75rem 1rem; border: 1px solid var(--border); border-left-width: 4px; border-radius: .65rem; background: var(--surface-elevated); overflow-wrap: anywhere; }
+.diagnostics code { white-space: normal; overflow-wrap: anywhere; }
+.diagnostic-excluded { border-color: var(--danger) !important; }
+.diagnostic-review { border-color: var(--accent) !important; }
+.review-panel { margin-block: 1rem; border-left: 4px solid var(--accent); }
+.review-panel p:nth-child(2) { color: var(--accent); font-weight: 700; }
+.review-resolved { border-left-color: var(--success); }
 
 .result-grid h2,
 .result-grid ul,
@@ -197,7 +343,8 @@ watch(() => route.params.requestId, (id) => {
 }
 
 .selected-option {
-  border-color: #1e6347;
-  background: #e7f4eb;
+  border-color: var(--accent);
+  background: var(--surface-elevated);
 }
+@media (max-width: 640px) { .request-page { width: min(100% - 1.25rem, 68rem); } .result-grid { grid-template-columns: 1fr; } }
 </style>

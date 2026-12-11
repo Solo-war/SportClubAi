@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, ForeignKeyConstraint, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -13,6 +13,19 @@ class Base(DeclarativeBase):
 class PlanRequest(Base):
     __tablename__ = "plan_requests"
     __table_args__ = (
+        CheckConstraint(
+            "(((mode = 'new_plan' AND base_plan_version_id IS NULL AND item_id IS NULL) OR "
+            "(mode = 'replace_item' AND base_plan_version_id IS NOT NULL AND item_id IS NOT NULL)) "
+            "AND workout_id IS NULL AND load_adjustment_snapshot IS NULL) OR "
+            "(mode = 'adjust_load' AND base_plan_version_id IS NOT NULL AND item_id IS NULL "
+            "AND workout_id IS NOT NULL AND load_adjustment_snapshot IS NOT NULL)",
+            name="ck_plan_request_mode_fields",
+        ),
+        CheckConstraint(
+            "(mode <> 'adjust_load' AND result_status IN ('options_ready', 'no_options', 'review_required')) OR "
+            "(mode = 'adjust_load' AND result_status IN ('options_ready', 'no_options', 'needs_info'))",
+            name="plan_requests_result_status_check",
+        ),
         ForeignKeyConstraint(["confirmed_option_id", "id"], ["plan_options.id", "plan_options.request_id"],
                              name="fk_confirmed_option_owner", use_alter=True),
     )
@@ -21,6 +34,7 @@ class PlanRequest(Base):
     client_id: Mapped[UUID] = mapped_column(index=True)
     initiated_by: Mapped[UUID]
     mode: Mapped[str]
+    context_snapshot: Mapped[dict | None] = mapped_column(JSONB)
     input_versions: Mapped[dict] = mapped_column(JSONB)
     result_status: Mapped[str]
     diagnostics: Mapped[list] = mapped_column(JSONB)
@@ -28,6 +42,8 @@ class PlanRequest(Base):
     confirmed_option_id: Mapped[UUID | None]
     base_plan_version_id: Mapped[UUID | None] = mapped_column(ForeignKey("plan_versions.id"))
     item_id: Mapped[UUID | None] = mapped_column(ForeignKey("plan_items.id"))
+    workout_id: Mapped[UUID | None] = mapped_column(ForeignKey("workout_sessions.id"))
+    load_adjustment_snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -56,6 +72,21 @@ class ReviewRequest(Base):
     reason_codes: Mapped[list] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ReviewDecision(Base):
+    __tablename__ = "plan_review_decisions"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    review_request_id: Mapped[UUID] = mapped_column(ForeignKey("plan_review_requests.id"), unique=True)
+    reviewer_id: Mapped[UUID]
+    exercise_iri: Mapped[str | None]
+    outcome: Mapped[str]
+    coverage: Mapped[list[str]] = mapped_column(JSONB)
+    context_version: Mapped[UUID]
+    catalog_version: Mapped[str]
+    note: Mapped[str]
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class OperationKey(Base):

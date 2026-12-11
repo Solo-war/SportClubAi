@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from backend.catalog.client import references
 from backend.clients.auth import Client, require_client
 from backend.clients.db import database
+from backend.clients.input_provenance import record_client_limitation_declaration
 from backend.clients.questionnaire_models import Context, Profile, Revision
 from backend.common import ApiError, internal
 
@@ -170,6 +171,7 @@ def save_questionnaire(payload: SaveRequest, db: DB, client_id: ClientID):
     )
     db.add(revision)
     db.flush()
+    record_client_limitation_declaration(db, client_id, revision)
     if complete:
         level = answers["experience_level"]
         profile = Profile(

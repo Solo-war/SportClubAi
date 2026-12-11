@@ -1,58 +1,171 @@
 # SportClubAI
 
-Учебный клиентский кабинет на Vue и сервисы FastAPI. Первый серверный сценарий включает вход, черновик анкеты и тренировочный профиль.
+Учебный прототип ИИ-тренера спортивного клуба. Клиент заполняет анкету, получает и подтверждает план, записывает тренировку и может запросить замену упражнения. Сотрудник рассматривает запросы и подтверждает посещения.
 
-## Локальный запуск
+Проект использует Vue 3, FastAPI, PostgreSQL, Nginx и Docker Compose. Рабочая ветка проекта — `feature/ontology-core`.
 
-Из корня репозитория выполните:
+## Требования
+
+- Git, Docker Engine и Docker Compose с командой `docker compose`.
+- Для команд ниже — Bash или Zsh и `openssl`. На Windows можно использовать WSL.
+- При запуске через Docker устанавливать Node.js и Python на компьютер не требуется.
+
+## Получение и первый запуск
+
+1. Склонируйте репозиторий и перейдите в рабочую ветку.
+
+   ```sh
+   git clone https://github.com/Solo-war/SportClubAi.git
+   cd SportClubAi
+   git switch feature/ontology-core
+   ```
+
+2. Создайте файл настроек.
+
+   ```sh
+   cp -n .env.example .env
+   ```
+
+   Откройте `.env` и заполните `POSTGRES_PASSWORD`, `TRAINING_DB_PASSWORD` и `SERVICE_KEY`. Для новой локальной базы можно получить три значения командами ниже и по порядку вставить их в файл.
+
+   ```sh
+   openssl rand -hex 20
+   openssl rand -hex 20
+   openssl rand -hex 32
+   ```
+
+   В примере уже включён учебный каталог `PLAN_CATALOG_SOURCE=synthetic`. Для демонстрации пересмотра нагрузки укажите `LOAD_ADJUSTMENT_POLICY=demo`. Вариант по умолчанию оставляет эту функцию выключенной.
+
+3. Соберите и запустите сервисы.
+
+   ```sh
+   docker compose up -d --build --wait
+   ```
+
+4. Создайте учебную учётную запись клиента. Команда берёт логин и пароль из `.env`.
+
+   ```sh
+   DEMO_USERNAME="$(sed -n 's/^DEMO_USERNAME=//p' .env | tr -d '\r')" \
+   DEMO_PASSWORD="$(sed -n 's/^DEMO_PASSWORD=//p' .env | tr -d '\r')" \
+   docker compose exec -T -e DEMO_USERNAME -e DEMO_PASSWORD clients python -m backend.clients.seed
+   ```
+
+5. Откройте [http://127.0.0.1:5186/app/login](http://127.0.0.1:5186/app/login). В `.env.example` указаны логин `demo` и пароль `demo123`.
+
+Seed создаёт отсутствующего пользователя. Если пользователь уже существует, его пароль сохраняется. Данные PostgreSQL находятся в именованном томе Compose и сохраняются после обычной остановки.
+
+## Работа с приложением
+
+1. Войдите в клиентский кабинет и заполните анкету. Сохраните её как завершённую.
+2. На экране профиля выберите подбор плана. Выберите вариант и подтвердите его. Действующий план доступен в «Мой план».
+3. В журнале тренировок укажите фактически выполненные упражнения, дату, RPE и усталость. Запись сохраняется со ссылкой на использованную версию плана.
+4. Если условия изменились, откройте текущий план и выполните повторную проверку. Для позиции можно запросить замену. При недостатке данных запрос поступает в очередь сотрудника.
+5. Если включена учебная политика, используйте в журнале кнопку «Пересмотреть нагрузку». Для актуальной записи с RPE от 8 или высокой усталостью приложение покажет учебное предложение, которое клиент подтверждает отдельно.
+
+Вход сотрудника использует отдельную учётную запись и назначение клиента. Разделы доступны по `/staff/training/reviews` и `/staff/training/visits`. В интерфейсе посещений сотрудник указывает UUID назначенного клиента. При подтверждении посещения сервер сохраняет факт и событие `visit.confirmed`.
+
+Для локального демонстрационного стенда сотрудника и его назначение можно создать командой ниже после создания клиента `demo`. Она создаёт нового сотрудника `coach` с паролем из `DEMO_PASSWORD` и назначает ему клиента `demo`. В существующий аккаунт или назначения команда изменений не вносит.
 
 ```sh
-npm ci
-npm run build
-export POSTGRES_PASSWORD="$(openssl rand -hex 20)"
-export SERVICE_KEY="$(openssl rand -hex 32)"
-export TRAINING_DB_PASSWORD="$(openssl rand -hex 20)"
-export PLAN_CATALOG_SOURCE=synthetic
-export DEMO_PASSWORD="$(openssl rand -hex 16)"
-docker compose up -d --build --wait
-docker compose exec -T -e DEMO_PASSWORD clients python -m backend.clients.seed
+DEMO_PASSWORD="$(sed -n 's/^DEMO_PASSWORD=//p' .env | tr -d '\r')" \
+docker compose exec -T -e DEMO_PASSWORD clients python - <<'PY'
+import os
+import secrets
+from sqlalchemy import select
+from backend.clients.auth import Client, StaffClientAccess, password_hash
+from backend.clients.db import Session
+
+with Session.begin() as db:
+    client = db.scalar(select(Client).where(Client.username == "demo", Client.role == "client"))
+    if client is None:
+        raise SystemExit("Сначала создайте клиента demo по инструкции выше")
+    staff = db.scalar(select(Client).where(Client.username == "coach"))
+    if staff is None:
+        salt = secrets.token_hex(16)
+        digest = password_hash(os.environ["DEMO_PASSWORD"], salt)
+        staff = Client(username="coach", role="staff", password_hash=f"{salt}:{digest}")
+        db.add(staff)
+        db.flush()
+    if staff.role != "staff":
+        raise SystemExit("Учётная запись coach уже существует с другой ролью")
+    if db.get(StaffClientAccess, (staff.id, client.id)) is None:
+        db.add(StaffClientAccess(staff_id=staff.id, client_id=client.id))
+    print(f"Сотрудник coach назначен клиенту demo. UUID клиента: {client.id}")
+PY
 ```
 
-Откройте [http://127.0.0.1:5186/app/login](http://127.0.0.1:5186/app/login). Логин — `demo`, пароль — значение `DEMO_PASSWORD`. Запишите значения переменных для следующих запусков с тем же томом PostgreSQL. Скрипт засева создаёт отсутствующий аккаунт и сохраняет пароль существующего. Для другого учебного аккаунта передайте также `DEMO_USERNAME`.
+Откройте форму входа и войдите как `coach`. Если сотрудник уже существовал, используется его прежний пароль.
 
-Для разработки можно указать `PUBLIC_ORIGIN=http://127.0.0.1:5186,http://localhost:5173` при запуске Compose и открыть URL, который выводит `npm run dev`. Если Vite выбрал другой порт, укажите его origin. Для HTTPS за внешним прокси задайте точный `PUBLIC_ORIGIN` и `COOKIE_SECURE=true`.
+Учебная политика пересмотра анализирует последнюю запись текущей версии за семь дней. Она предлагает уменьшить длительность или число повторений записанных упражнений на 20% с округлением вниз и минимумом 1. Эти параметры предназначены для учебного сценария и ожидают утверждения предметным экспертом для рабочих данных.
 
-На `/app` доступны учебные карточки выбора плана. Подбор из профиля использует учебные фикстуры в `backend/demo/fixtures.json`. Без `PLAN_CATALOG_SOURCE=synthetic` API подбора отвечает `503 CATALOG_UNAVAILABLE`.
+## Остановка и обновление
 
-При обновлении с версии анкеты сохраните прежний `POSTGRES_PASSWORD` для существующего тома. Задайте новый `TRAINING_DB_PASSWORD` один раз и сохраните его для повторных запусков. Сервис `training-db-init` создаёт отдельную роль и базу `training_db`, а миграции выполняет Training. Том анкет при обновлении сохраняется.
+Остановить контейнеры с сохранением данных можно командой:
 
-## Проверка
+```sh
+docker compose down
+```
 
-Используйте отдельный Compose-проект с отдельным томом. Сборка Vue должна быть готова до запуска Nginx.
+Чтобы получить обновления текущей ветки и пересобрать проект:
+
+```sh
+git pull --ff-only
+docker compose up -d --build --wait
+docker compose up -d --no-deps --force-recreate gateway
+```
+
+Сохраняйте имя Compose-проекта, файл `.env` и том PostgreSQL. Пароли существующей базы должны совпадать с первоначальными. Команды, удаляющие тома, стирают локальные данные. Миграции выполняются при запуске сервисов. Training `0007` сохраняет прежнюю историю, а возврат к `0006` блокируется при наличии сохранённых расчётов пересмотра нагрузки.
+
+Если требуется пересобрать только Vue:
+
+```sh
+docker compose run --rm --no-deps --build frontend-build
+```
+
+После изменения `LOAD_ADJUSTMENT_POLICY` пересоздайте Training и шлюз:
+
+```sh
+docker compose up -d --build --wait training
+docker compose up -d --no-deps --force-recreate gateway
+```
+
+По умолчанию приложение слушает только `127.0.0.1:5186`. Для другого локального порта задайте `WEB_PORT` и соответствующий `PUBLIC_ORIGIN` в `.env`. Для HTTPS за внешним прокси задайте публичный origin и `COOKIE_SECURE=true`.
+
+## Проверки
+
+Для тестов на компьютере дополнительно нужны Python 3.12 и Node.js версии, указанной в `package.json`. Создайте отдельный тестовый Compose-проект и порт. Переменные паролей берутся из `.env`.
 
 ```sh
 export TEST_COMPOSE_PROJECT=sportclubai-questionnaire-test
 export WEB_PORT=5188
 export TEST_ORIGIN=http://127.0.0.1:5188
 export PUBLIC_ORIGIN="$TEST_ORIGIN"
+export DEMO_PASSWORD="$(sed -n 's/^DEMO_PASSWORD=//p' .env | tr -d '\r')"
 docker compose -p "$TEST_COMPOSE_PROJECT" up -d --build --wait
-python -m pip install './backend[test]'
-python -m pytest backend/tests -q
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install './backend[test,catalog]'
+python -m pytest backend/tests -q -rs
+npm ci
 npx playwright install chromium
 npx playwright test
+npm run build
 docker compose -p "$TEST_COMPOSE_PROJECT" down
 ```
 
-Тесты создают отдельные учётные записи в тестовом томе. Для установленного Chromium можно задать `CHROMIUM_PATH`. API-тесты проверяют вход, справочники, валидацию, ревизии и конкурентное сохранение. Браузерный сценарий проходит реальный путь через Nginx, FastAPI и PostgreSQL.
+Для специального сквозного теста пересмотра нагрузки используйте отдельное имя проекта `sportclubai-load-test`, порт `5193`, `PLAN_CATALOG_SOURCE=synthetic` и `LOAD_ADJUSTMENT_POLICY=demo`, затем запустите `npx playwright test tests/browser/load-adjustment-live.spec.js --workers=1`. Для теста журнала и посещений предусмотрен проект `sportclubai-workout-test` и файл `tests/browser/workout-visits-live.spec.js`.
 
-Сценарий подбора проверяет исходный порядок 25/35 минут, смену порядка при предпочтении 35 минут, восстановление результата и одну ручную задачу для двух расчётов с лимитом 20 минут.
+Полный вывод OWL через Pellet проверяется отдельно в образе с JRE:
 
-## Подтверждение и текущий план
+```sh
+docker build --target ontology-verifier -f backend/Dockerfile -t sportclubai-ontology-verifier .
+docker run --rm sportclubai-ontology-verifier python -m pytest -p no:cacheprovider backend/tests/test_ontology_reasoning.py -q -rs
+```
 
-Реализация находится в ветке `feature/plan-publication` в папке `SportClubAI-plan-generation`. Из завершённого профиля откройте подбор, выберите вариант и нажмите «Подтвердить план». Результат доступен по `/app/plans/current`.
+## Документы проекта
 
-Публикация создаёт первую версию. После изменения анкеты экран сохраняет состав и предлагает повторную проверку перед выполнением. Известный конфликт приостанавливает версию. Для последующей замены предусмотрен следующий срез.
-
-При обновлении используйте прежние значения переменных окружения и тот же Compose project name. Training применяет миграцию `0002` к своей базе, сохраняя прежние расчёты и анкеты. Перед запуском Nginx выполните `npm run build`. Для проверки используются дополнительные сценарии S08/S09/S11/S14/S16/S17/S20. Публичный POST подтверждения поддерживает `Idempotency-Key`, точный повтор возвращает прежнюю версию.
-
-Проверка API включает реальные гонки PostgreSQL, откат публикации при ошибке до commit, проверку принадлежности UUID, недоступность зависимостей и защиту от перезаписи новой проверки запоздалым результатом. Playwright проходит путь до опубликованного плана и восстановление допуска после изменения условий.
+- [Архитектура и границы сервисов](AI_Trainer_Implementation_Context_Consolidated/docs/project/ARCHITECTURE.md)
+- [Продуктовые сценарии](AI_Trainer_Implementation_Context_Consolidated/docs/project/PRODUCT.md)
+- [Состояние проекта на 11 декабря 2026 года](docs/project/2026-12-11-project-status.md)
+- [Академический отчёт СПИИ 2.2](AI_Trainer_Implementation_Context_Consolidated/docs/reference/SPII_Unified_Report_and_Concept_v2_2.md)
+- [Правила для разработчиков и агентов](AI_Trainer_Implementation_Context_Consolidated/AGENTS.md)

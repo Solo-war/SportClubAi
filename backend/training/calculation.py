@@ -23,6 +23,10 @@ def matching_templates(context: PlanContext, templates: TemplateCatalog) -> list
 
 
 def position_diagnostic(context: PlanContext, slot: Slot, candidate: Candidate | None, iri: str):
+    return candidate_diagnostic(context, slot.slot_focus, candidate, iri)
+
+
+def candidate_diagnostic(context: PlanContext, slot_focus: str, candidate: Candidate | None, iri: str):
     answers = context.answers
 
     def diagnostic(status, code, limitation_iri=None):
@@ -33,7 +37,7 @@ def position_diagnostic(context: PlanContext, slot: Slot, candidate: Candidate |
     conflicts = sorted(set(answers.limitation_iris) & set(candidate.known_contraindication_iris or []))
     if conflicts:
         return diagnostic("excluded", "KNOWN_CONTRAINDICATION", conflicts[0])
-    if candidate.exercise_focus is not None and candidate.exercise_focus != slot.slot_focus:
+    if candidate.exercise_focus is not None and candidate.exercise_focus != slot_focus:
         return diagnostic("excluded", "GOAL_MISMATCH")
     if set(candidate.required_equipment_ids or []) - set(answers.available_equipment_ids):
         return diagnostic("excluded", "EQUIPMENT_UNAVAILABLE")

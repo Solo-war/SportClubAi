@@ -32,6 +32,12 @@ class LoginSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class StaffClientAccess(Base):
+    __tablename__ = "staff_client_access"
+    staff_id: Mapped[UUID] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), primary_key=True)
+    client_id: Mapped[UUID] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), primary_key=True)
+
+
 class Login(BaseModel):
     username: str = Field(max_length=100)
     password: str = Field(max_length=256)
@@ -45,19 +51,23 @@ def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def require_client(request: Request, db: Annotated[Session, Depends(database)]):
+def require_account(request: Request, db: Annotated[Session, Depends(database)]) -> Client:
     token = request.cookies.get(COOKIE)
-    client = db.scalar(
+    account = db.scalar(
         select(Client).join(LoginSession).where(
             LoginSession.token_hash == token_hash(token),
             LoginSession.expires_at > datetime.now(timezone.utc),
         )
     ) if token else None
-    if client is None:
+    if account is None:
         raise ApiError(401, "UNAUTHENTICATED", "Войдите в кабинет")
-    if client.role != "client":
+    return account
+
+
+def require_client(account: Annotated[Client, Depends(require_account)]) -> UUID:
+    if account.role != "client":
         raise ApiError(403, "FORBIDDEN", "Нет доступа")
-    return client.id
+    return account.id
 
 
 @router.post("/api/v1/auth/login")
@@ -78,10 +88,26 @@ def login(data: Login, response: Response, db: Annotated[Session, Depends(databa
 
 
 @router.get("/api/v1/auth/session")
-def session_info(client_id: Annotated[UUID, Depends(require_client)]):
-    return {"role": "client"}
+def session_info(account: Annotated[Client, Depends(require_account)]):
+    return {"role": account.role}
 
 
 @router.get("/internal/v1/auth/session", dependencies=[Depends(internal)])
-def internal_session(client_id: Annotated[UUID, Depends(require_client)]):
-    return {"client_id": client_id, "role": "client"}
+def internal_session(account: Annotated[Client, Depends(require_account)]):
+    return {"client_id": account.id, "role": account.role}
+
+
+@router.get("/internal/v1/auth/staff/clients", dependencies=[Depends(internal)])
+def internal_staff_clients(
+    account: Annotated[Client, Depends(require_account)],
+    db: Annotated[Session, Depends(database)],
+):
+    if account.role != "staff":
+        raise ApiError(403, "FORBIDDEN", "Нет доступа")
+    client_ids = db.scalars(
+        select(StaffClientAccess.client_id)
+        .join(Client, Client.id == StaffClientAccess.client_id)
+        .where(StaffClientAccess.staff_id == account.id, Client.role == "client")
+        .order_by(StaffClientAccess.client_id)
+    ).all()
+    return {"client_ids": client_ids}

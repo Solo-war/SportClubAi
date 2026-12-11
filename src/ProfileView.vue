@@ -49,7 +49,8 @@ onMounted(load)
 </script>
 
 <template>
-  <main class="cabinet">
+  <main class="cabinet profile-page">
+    <p class="eyebrow">Профиль тренировок</p>
     <h1>Тренировочный профиль</h1>
     <p v-if="pending" role="status">Загружаем профиль…</p>
     <div v-else-if="error" role="alert">
@@ -57,27 +58,48 @@ onMounted(load)
       <button type="button" @click="load">Повторить</button>
     </div>
     <template v-else-if="state?.profile">
-      <section class="form-panel" aria-label="Сведения профиля">
-        <div>
-          <strong>Тренировочный уровень</strong>
-          <div>{{ levels[state.profile.training_level] ?? state.profile.training_level }}</div>
+      <section class="profile-summary" aria-label="Сведения профиля">
+        <div class="form-panel profile-level">
+          <strong class="profile-label">Тренировочный уровень</strong>
+          <div class="profile-highlight">{{ levels[state.profile.training_level] ?? state.profile.training_level }}</div>
+          <p>{{ state.profile.explanation }}</p>
         </div>
-        <div>{{ state.profile.explanation }}</div>
-        <div>Цель: {{ goals[answers.goal_code] ?? answers.goal_code }}</div>
-        <div>Занятий в неделю: {{ answers.sessions_per_week }}</div>
-        <div>Дни: {{ answers.available_weekdays.map((day) => weekdays[day - 1]).join(', ') }}</div>
-        <div>Максимум на занятие: {{ answers.max_session_minutes }} минут</div>
-        <div v-if="answers.preferred_session_minutes">
-          Предпочтительная длительность: {{ answers.preferred_session_minutes }} минут
+        <div class="form-panel profile-facts">
+          <div><strong>Цель</strong><span>{{ goals[answers.goal_code] ?? answers.goal_code }}</span></div>
+          <div><strong>Занятий в неделю</strong><span>{{ answers.sessions_per_week }}</span></div>
+          <div><strong>Дни</strong><span>{{ answers.available_weekdays.map((day) => weekdays[day - 1]).join(', ') }}</span></div>
+          <div><strong>Максимум на занятие:</strong> <span>{{ answers.max_session_minutes }} минут</span></div>
+          <div v-if="answers.preferred_session_minutes"><strong>Предпочтительная длительность</strong><span>{{ answers.preferred_session_minutes }} минут</span></div>
+          <div><strong>Оборудование:</strong> <span>{{ names(answers.available_equipment_ids) || 'нет' }}</span></div>
+          <div><strong>Ограничения:</strong> <span>{{ names(answers.limitation_iris) || 'не заявлены' }}</span></div>
         </div>
-        <div>Оборудование: {{ names(answers.available_equipment_ids) || 'нет' }}</div>
-        <div>Ограничения: {{ names(answers.limitation_iris) || 'не заявлены' }}</div>
-        <p v-if="state.status === 'draft'">Показан профиль по последней завершённой анкете. Сейчас открыт черновик.</p>
+        <p v-if="state.status === 'draft'" class="profile-note">Показан профиль по последней завершённой анкете. Сейчас открыт черновик.</p>
       </section>
-      <p v-if="state.status === 'completed' && !currentPlan"><RouterLink to="/app/plans/new">Подобрать план</RouterLink></p>
-      <p v-if="currentPlan"><RouterLink to="/app/plans/current">Мой план</RouterLink></p>
-      <p><RouterLink to="/app/questionnaire">Редактировать анкету</RouterLink></p>
+      <nav class="profile-actions" aria-label="Действия с профилем">
+        <RouterLink v-if="state.status === 'completed' && !currentPlan" class="profile-primary" to="/app/plans/new">Подобрать план</RouterLink>
+        <RouterLink v-if="currentPlan" class="profile-primary" to="/app/plans/current">Мой план</RouterLink>
+        <RouterLink to="/app/questionnaire">Редактировать анкету</RouterLink>
+      </nav>
     </template>
     <p v-else-if="state"><RouterLink to="/app/questionnaire">Заполнить анкету</RouterLink></p>
   </main>
 </template>
+
+<style scoped>
+.profile-page { width: min(100% - 2rem, 58rem); }
+.eyebrow { color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+.profile-summary { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 1rem; }
+.profile-level { align-content: start; }
+.profile-label, .profile-facts strong { color: var(--text-muted); font-size: .85rem; font-weight: 600; }
+.profile-highlight { color: var(--accent); font-size: clamp(1.7rem, 4vw, 2.5rem); font-weight: 800; line-height: 1.1; }
+.profile-level p { margin: 0; color: var(--text-muted); }
+.profile-facts { gap: 0; }
+.profile-facts > div { display: flex; justify-content: space-between; gap: 1rem; padding: .65rem 0; border-bottom: 1px solid var(--border); }
+.profile-facts > div:last-child { border-bottom: 0; }
+.profile-facts span { text-align: right; overflow-wrap: anywhere; }
+.profile-note { grid-column: 1 / -1; margin: 0; padding: .75rem 1rem; border-left: 3px solid var(--accent); color: var(--text-muted); }
+.profile-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; margin-top: 1.5rem; }
+.profile-primary { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .6rem 1rem; border-radius: .65rem; background: var(--accent); color: #18200f !important; font-weight: 750; text-decoration: none; }
+.profile-page :focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+@media (max-width: 640px) { .profile-page { width: min(100% - 1.25rem, 58rem); } .profile-summary { grid-template-columns: 1fr; } .profile-facts > div { display: grid; gap: .15rem; } .profile-facts span { text-align: left; } }
+</style>

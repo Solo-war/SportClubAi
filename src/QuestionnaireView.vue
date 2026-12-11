@@ -111,11 +111,13 @@ function discard() {
 </script>
 
 <template>
-  <main class="cabinet">
+  <main class="cabinet questionnaire-page">
+    <p class="eyebrow">Профиль тренировок</p>
     <h1>Анкета</h1>
+    <p class="page-intro">Расскажите о своих целях и возможностях, чтобы подобрать подходящий план.</p>
     <p v-if="state?.status === 'draft'">Открыт черновик анкеты.</p>
     <p v-if="pending && !options" role="status">Загружаем анкету…</p>
-    <div v-if="error" role="alert">
+    <div v-if="error" class="form-alert" role="alert">
       <p>{{ error.message }}</p>
       <ul v-if="error.fields?.length">
         <li v-for="{ field, code } in error.fields" :key="field + code">
@@ -128,6 +130,8 @@ function discard() {
     </div>
 
     <form v-if="options" class="form-panel" novalidate @submit.prevent="save('complete')">
+      <section class="questionnaire-section">
+      <h2>Цель и опыт</h2>
       <label>
         Цель
         <select v-model="answers.goal_code" @change="answers.sessions_per_week = null">
@@ -149,6 +153,9 @@ function discard() {
           <option v-for="count in frequencies" :key="count" :value="count">{{ count }}</option>
         </select>
       </label>
+      </section>
+      <section class="questionnaire-section">
+      <h2>Расписание</h2>
       <fieldset>
         <legend>Доступные дни</legend>
         <label v-for="(day, index) in weekdays" :key="day">
@@ -157,6 +164,9 @@ function discard() {
       </fieldset>
       <label>Максимум минут на занятие <input v-model="answers.max_session_minutes" type="number" min="10" max="120" /></label>
       <label>Предпочтительная длительность, минут <input v-model="answers.preferred_session_minutes" type="number" min="10" max="120" /></label>
+      </section>
+      <section class="questionnaire-section">
+      <h2>Условия тренировок</h2>
       <fieldset>
         <legend>Оборудование</legend>
         <label>
@@ -179,6 +189,7 @@ function discard() {
           </label>
         </div>
       </fieldset>
+      </section>
       <div class="form-actions">
         <button type="submit" :disabled="pending">Завершить анкету</button>
         <button type="button" :disabled="pending" @click="save('draft')">Сохранить черновик</button>
@@ -189,3 +200,29 @@ function discard() {
     <p v-if="state?.profile"><RouterLink to="/app/profile">Посмотреть профиль</RouterLink></p>
   </main>
 </template>
+
+<style scoped>
+.questionnaire-page { width: min(100% - 2rem, 52rem); }
+.eyebrow { margin: 0 0 .35rem; color: var(--accent); font-size: .78rem; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+h1 { margin: 0; font-size: clamp(2.2rem, 6vw, 3.4rem); }
+.page-intro { max-width: 39rem; margin: .75rem 0 1.75rem; color: var(--text-muted); }
+.questionnaire-section { display: grid; gap: 1rem; min-width: 0; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border); }
+.questionnaire-section:last-of-type { border-bottom: 0; padding-bottom: 0; }
+.questionnaire-section h2 { margin: 0; color: var(--accent); font-size: 1.12rem; }
+.questionnaire-section > label { display: grid; gap: .4rem; }
+.questionnaire-section fieldset { display: flex; flex-wrap: wrap; gap: .5rem; }
+.questionnaire-section legend { margin-bottom: .35rem; }
+.questionnaire-section fieldset label { display: inline-flex; min-width: 0; min-height: 2.5rem; align-items: center; gap: .5rem; max-width: 100%; margin: 0; padding: .45rem .75rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--surface-elevated); cursor: pointer; overflow-wrap: anywhere; }
+.questionnaire-section fieldset label:has(input:checked) { border-color: var(--accent); background: #2b352d; color: var(--text-primary); }
+.questionnaire-section fieldset label:focus-within { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.questionnaire-section fieldset > div { display: flex; min-width: 0; flex-wrap: wrap; gap: .5rem; flex-basis: 100%; }
+.form-alert { margin: 0 0 1rem; padding: 1rem 1.25rem; border: 1px solid #9c554d; border-radius: var(--radius); background: #3b2322; }
+.form-alert p { margin: 0; }
+.form-alert ul { margin-bottom: 0; padding-left: 1.3rem; }
+.form-alert button { margin-top: .75rem; }
+.form-actions { padding-top: .25rem; }
+@media (max-width: 480px) {
+  .questionnaire-page { width: min(100% - 1.25rem, 52rem); }
+  .questionnaire-section fieldset label { width: 100%; margin: 0; }
+}
+</style>

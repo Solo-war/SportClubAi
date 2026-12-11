@@ -1,7 +1,8 @@
 from uuid import UUID
 
+from sqlalchemy.orm import Session
+
 from backend.catalog.client import evaluate_candidates
-from backend.catalog.main import demo_data
 from backend.common import ApiError
 from backend.plan_contract import (
     CatalogEvaluation, InputVersions, PlanContext, PlanSession, PlanValidation, Slot,
@@ -9,6 +10,8 @@ from backend.plan_contract import (
 )
 from backend.training.calculation import position_diagnostic
 from backend.training.clients import fetch_plan_context
+from backend.training.review_evidence import apply_review_evidence
+from backend.training.templates import TemplateLoadError, load_template_version
 
 POLICY_VERSION = "plan-mvp-1"
 
@@ -19,15 +22,31 @@ def load_validation_inputs(actor: UUID, sessions: list[PlanSession]) -> Validati
         raise ApiError(409, "PROFILE_INCOMPLETE", "Завершите или отмените черновик анкеты")
     iris = sorted({position.exercise_iri for session in sessions for position in session.positions})
     catalog = evaluate_candidates(iris, context.answers.limitation_iris, context.context_version)
+    try:
+        template_version = load_template_version()
+    except TemplateLoadError as error:
+        raise ApiError(503, "TEMPLATE_CATALOG_INVALID", "Каталог шаблонов временно недоступен") from error
     return ValidationInputs(
         context=context, catalog=catalog,
         versions=InputVersions(
             context_version=context.context_version, profile_version=context.profile_version,
             catalog_version=catalog.catalog_version,
-            template_version=demo_data()["templates"]["template_version"],
+            template_version=template_version,
             evaluation_policy_version=POLICY_VERSION,
         ),
     )
+
+
+def require_current_context(inputs: ValidationInputs) -> None:
+    current = fetch_plan_context(inputs.context.client_id)
+    if (current.readiness != "ready" or current.context_version != inputs.versions.context_version
+            or current.profile_version != inputs.versions.profile_version):
+        raise ApiError(409, "STALE_OPTIONS", "Анкета изменилась. Пересчитайте варианты")
+
+
+def validate_with_review(db: Session, inputs: ValidationInputs, sessions: list[PlanSession]) -> PlanValidation:
+    catalog = apply_review_evidence(db, inputs.context, inputs.catalog)
+    return validate_saved_plan(inputs.context, sessions, catalog)
 
 
 def validate_saved_plan(context: PlanContext, sessions: list[PlanSession], catalog: CatalogEvaluation) -> PlanValidation:
