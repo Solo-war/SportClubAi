@@ -3,34 +3,29 @@ import json
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, Request, Response
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Depends, FastAPI, Header, Request, Response
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from backend.catalog.client import evaluate_candidates
 from backend.common import ApiError
-from backend.plan_contract import InputVersions, PlanRequestResult, TemplateCatalog
+from backend.plan_contract import GenerateRequest, InputVersions, PlanRequestResult, TemplateCatalog
 from backend.training.calculation import calculate_plan, matching_templates
 from backend.training.clients import check_session, fetch_plan_context
 from backend.training.db import database
-from backend.training.models import OperationKey, PlanOption, PlanRequest, ReviewRequest, PlanVersion
 from backend.training.locking import lock_client
+from backend.training.models import OperationKey, PlanOption, PlanRequest, ReviewRequest, PlanVersion
+from backend.training.replacement import (
+    calculate_replacement, load_replacement_base, replacement_pool, require_replacement_base,
+)
 from backend.training.templates import load_templates, runtime_templates
+from backend.training.validation import POLICY_VERSION
 
 router = APIRouter(prefix="/api/v1/plans/requests")
 DB = Annotated[Session, Depends(database)]
 Actor = Annotated[UUID, Depends(check_session)]
 SCOPE = "generate"
-POLICY_VERSION = "plan-mvp-1"
-
-
-class GenerateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    mode: str
-    base_plan_version_id: UUID | None = None
-    item_id: UUID | None = None
 
 
 def fingerprint(value):
@@ -58,6 +53,7 @@ def render(db, request):
     return PlanRequestResult(
         confirmation=confirmation,
         request_id=request.id, mode=request.mode, status=request.result_status,
+        base_plan_version_id=request.base_plan_version_id, item_id=request.item_id,
         input_versions=request.input_versions, diagnostics=request.diagnostics,
         options=[
             {"option_id": option.id, "template_key": option.template_key, "template_level": option.template_level,
@@ -68,26 +64,31 @@ def render(db, request):
     )
 
 
-def replay(db, actor, key, payload_hash):
+def replay(db, actor, client_id, key, payload_hash):
     saved = db.get(OperationKey, (actor, SCOPE, key))
     if saved is None:
         return None
     if saved.payload_fingerprint != payload_hash:
         raise ApiError(409, "IDEMPOTENCY_KEY_REUSED", "Ключ уже использован для другого запроса")
-    return render(db, owned_request(db, saved.result_id, actor))
+    return render(db, owned_request(db, saved.result_id, client_id))
 
 
-def inputs(actor, templates: TemplateCatalog | None = None):
-    context = fetch_plan_context(actor)
+def inputs(client_id, templates: TemplateCatalog | None = None, base=None):
+    context = fetch_plan_context(client_id)
     if context.readiness != "ready":
         raise ApiError(409, "PROFILE_INCOMPLETE", "Завершите или отмените черновик анкеты")
     templates = templates or load_templates()
-    iris = sorted({
-        iri for template in matching_templates(context, templates)
-        for slot in template.session_template.slots for iri in slot.exercise_pool_iris
-    })
+    if base is None:
+        iris = {
+            iri for template in matching_templates(context, templates)
+            for slot in template.session_template.slots for iri in slot.exercise_pool_iris
+        }
+    else:
+        sessions, session_index, position_index = base
+        pool = replacement_pool(context, templates, sessions[session_index].positions[position_index])
+        iris = set(pool) | {position.exercise_iri for session in sessions for position in session.positions}
     # An empty candidate request still checks availability and returns the catalog version.
-    catalog = evaluate_candidates(iris, context.answers.limitation_iris, context.context_version)
+    catalog = evaluate_candidates(sorted(iris), context.answers.limitation_iris, context.context_version)
     versions = InputVersions(
         context_version=context.context_version, profile_version=context.profile_version,
         catalog_version=catalog.catalog_version, template_version=templates.template_version,
@@ -98,7 +99,8 @@ def inputs(actor, templates: TemplateCatalog | None = None):
 
 def find_or_create_review(db, request, context, versions, calculation):
     dedupe_key = fingerprint([
-        request.client_id, request.mode, context.answers.goal_code, versions.context_version, None,
+        request.client_id, request.mode, request.item_id or context.answers.goal_code,
+        versions.context_version, request.base_plan_version_id,
         versions.catalog_version, versions.template_version, versions.evaluation_policy_version,
     ])
     inserted = db.scalar(
@@ -110,34 +112,67 @@ def find_or_create_review(db, request, context, versions, calculation):
     return inserted or db.scalar(select(ReviewRequest.id).where(ReviewRequest.dedupe_key == dedupe_key))
 
 
-@router.post("", status_code=201)
-def generate(
-    payload: GenerateRequest, request: Request, response: Response, db: DB, actor: Actor,
-    key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)],
-) -> PlanRequestResult:
-    payload_hash = fingerprint(payload.model_dump(mode="json", exclude_unset=True))
-    existing = replay(db, actor, key, payload_hash)
-    if existing is not None:
-        response.status_code = 200
-        return existing
-    if payload.mode != "new_plan" or {"base_plan_version_id", "item_id"} & payload.model_fields_set:
-        raise ApiError(422, "MODE_FIELDS_INVALID", "Поддерживается первичный подбор плана")
+def generate_for_client(
+    payload: GenerateRequest, application: FastAPI, db: Session, actor_id: UUID, client_id: UUID, key: str,
+) -> tuple[PlanRequestResult, bool]:
     from backend.training.publication import reject_existing_plan
 
-    reject_existing_plan(db, actor)
-    db.rollback()
-    context, templates, catalog, versions = inputs(actor, runtime_templates(request.app))
-    calculated = calculate_plan(context, templates, catalog)
-
-    lock_client(db, actor)
-    existing = replay(db, actor, key, payload_hash)
+    body = payload.model_dump(mode="json", exclude_unset=True)
+    payload_hash = fingerprint(body if actor_id == client_id else {"client_id": client_id, "body": body})
+    existing = replay(db, actor_id, client_id, key, payload_hash)
     if existing is not None:
-        response.status_code = 200
-        return existing
+        return existing, True
 
-    reject_existing_plan(db, actor)
+    mode_error = ApiError(422, "MODE_FIELDS_INVALID", "Проверьте режим подбора и исходную позицию")
+    if payload.mode == "new_plan":
+        if {"base_plan_version_id", "item_id"} & payload.model_fields_set:
+            raise mode_error
+        reject_existing_plan(db, client_id)
+        base = None
+    elif payload.mode == "replace_item":
+        if payload.base_plan_version_id is None or payload.item_id is None:
+            raise mode_error
+        base = load_replacement_base(db, client_id, payload.base_plan_version_id, payload.item_id)
+    else:
+        raise mode_error
+
+    db.rollback()
+    calculation_error = None
+    try:
+        context, templates, catalog, versions = inputs(client_id, runtime_templates(application), base)
+        if base is None:
+            calculated = calculate_plan(context, templates, catalog)
+        else:
+            sessions, session_index, position_index = base
+            pool = replacement_pool(context, templates, sessions[session_index].positions[position_index])
+            calculated = calculate_replacement(
+                context, sessions, session_index, position_index, catalog, candidate_templates=pool,
+            )
+    except ApiError as error:
+        calculation_error = error
+
+    lock_client(db, client_id)
+    existing = replay(db, actor_id, client_id, key, payload_hash)
+    if existing is not None:
+        return existing, True
+    if base is None:
+        reject_existing_plan(db, client_id)
+    else:
+        require_replacement_base(db, client_id, payload.base_plan_version_id, payload.item_id)
+    if calculation_error is not None:
+        raise calculation_error
+
+    request_id = uuid4()
+    # A staff key is shared across target clients, which have different client locks.
+    reserved_id = db.scalar(insert(OperationKey).values(
+        actor_id=actor_id, operation_scope=SCOPE, key=key, payload_fingerprint=payload_hash, result_id=request_id,
+    ).on_conflict_do_nothing().returning(OperationKey.result_id))
+    if reserved_id is None:
+        return replay(db, actor_id, client_id, key, payload_hash), True
     request = PlanRequest(
-        client_id=actor, initiated_by=actor, mode=payload.mode, input_versions=versions.model_dump(mode="json"),
+        id=request_id, client_id=client_id, initiated_by=actor_id, mode=payload.mode,
+        base_plan_version_id=payload.base_plan_version_id, item_id=payload.item_id,
+        context_snapshot=context.model_dump(mode="json"), input_versions=versions.model_dump(mode="json"),
         result_status=calculated.status, diagnostics=[d.model_dump() for d in calculated.diagnostics],
     )
     db.add(request)
@@ -150,10 +185,19 @@ def generate(
             snapshot=[session.model_dump(mode="json") for session in option.sessions],
             explanation=option.explanation.model_dump(mode="json"),
         ))
-    db.add(OperationKey(actor_id=actor, operation_scope=SCOPE, key=key,
-                        payload_fingerprint=payload_hash, result_id=request.id))
     result = render(db, request)
     db.commit()
+    return result, False
+
+
+@router.post("", status_code=201)
+def generate(
+    payload: GenerateRequest, request: Request, response: Response, db: DB, actor: Actor,
+    key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)],
+) -> PlanRequestResult:
+    result, replayed = generate_for_client(payload, request.app, db, actor, actor, key)
+    if replayed:
+        response.status_code = 200
     return result
 
 

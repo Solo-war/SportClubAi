@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, ForeignKeyConstraint, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -13,6 +13,11 @@ class Base(DeclarativeBase):
 class PlanRequest(Base):
     __tablename__ = "plan_requests"
     __table_args__ = (
+        CheckConstraint(
+            "(mode = 'new_plan' AND base_plan_version_id IS NULL AND item_id IS NULL) OR "
+            "(mode = 'replace_item' AND base_plan_version_id IS NOT NULL AND item_id IS NOT NULL)",
+            name="ck_plan_request_mode_fields",
+        ),
         ForeignKeyConstraint(["confirmed_option_id", "id"], ["plan_options.id", "plan_options.request_id"],
                              name="fk_confirmed_option_owner", use_alter=True),
     )
@@ -21,6 +26,7 @@ class PlanRequest(Base):
     client_id: Mapped[UUID] = mapped_column(index=True)
     initiated_by: Mapped[UUID]
     mode: Mapped[str]
+    context_snapshot: Mapped[dict | None] = mapped_column(JSONB)
     input_versions: Mapped[dict] = mapped_column(JSONB)
     result_status: Mapped[str]
     diagnostics: Mapped[list] = mapped_column(JSONB)

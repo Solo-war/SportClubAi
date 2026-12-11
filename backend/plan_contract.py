@@ -1,10 +1,11 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Level = Literal["beginner", "intermediate", "experienced"]
 ResultStatus = Literal["options_ready", "no_options", "review_required"]
+PlanMode = Literal["new_plan", "replace_item"]
 Positive = Annotated[int, Field(gt=0)]
 NonNegative = Annotated[int, Field(ge=0)]
 Day = Annotated[int, Field(ge=1, le=7)]
@@ -192,6 +193,14 @@ class RequestConfirmation(PublicationResult):
 class ConfirmRequest(BaseModel):
     model_config = {"extra": "forbid"}
     option_id: UUID
+    base_plan_version_id: UUID | None = None
+
+
+class GenerateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: str
+    base_plan_version_id: UUID | None = None
+    item_id: UUID | None = None
 
 
 class RevalidateRequest(BaseModel):
@@ -246,7 +255,9 @@ class RevalidationResult(PublicationResult):
 
 class PlanRequestResult(BaseModel):
     request_id: UUID
-    mode: Literal["new_plan"]
+    mode: PlanMode
+    base_plan_version_id: UUID | None = None
+    item_id: UUID | None = None
     status: ResultStatus
     options: list[SavedOption] = Field(max_length=3)
     diagnostics: list[Diagnostic]
