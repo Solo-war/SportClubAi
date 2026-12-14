@@ -7,6 +7,23 @@ x-backend: &backend
   environment: &service-env
     SERVICE_KEY: ${SERVICE_KEY:?Set SERVICE_KEY}
     PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://127.0.0.1:5186}
+x-engagement-env: &engagement-env
+  <<: *service-env
+  ENGAGEMENT_DB_PASSWORD: ${ENGAGEMENT_DB_PASSWORD:?Set ENGAGEMENT_DB_PASSWORD}
+  CLIENTS_URL: http://clients:8000
+  TRAINING_URL: http://training:8000
+  REDIS_URL: redis://redis:6379/0
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  CLUB_TIMEZONE: ${CLUB_TIMEZONE:-Asia/Novosibirsk}
+  ENGAGEMENT_BEAT_INTERVAL_SECONDS: ${ENGAGEMENT_BEAT_INTERVAL_SECONDS:-60}
+x-engagement: &engagement
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+    args:
+      INSTALL_ENGAGEMENT: "true"
+  environment: *engagement-env
 services:
   db:
     image: postgres:16-alpine
@@ -41,6 +58,37 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  engagement-db-init:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: db
+      PGUSER: clients
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      ENGAGEMENT_DB_PASSWORD: ${ENGAGEMENT_DB_PASSWORD:?Set ENGAGEMENT_DB_PASSWORD}
+    volumes:
+      - ./infra/postgres/init-engagement.sh:/init-engagement.sh:ro
+    command:
+      - sh
+      - -ec
+      - |
+        script=$$(mktemp)
+        trap 'rm -f "$$script"' EXIT
+        tr -d '\r' < /init-engagement.sh > "$$script"
+        sh "$$script"
+    depends_on:
+      db:
+        condition: service_healthy
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
   clients:
     <<: *backend
     environment:
@@ -80,6 +128,8 @@ services:
       <<: *service-env
       CLIENTS_URL: http://clients:8000
       CATALOG_URL: http://catalog:8000
+      ENGAGEMENT_URL: http://engagement:8000
+      ENGAGEMENT_RELAY_INTERVAL_SECONDS: ${ENGAGEMENT_RELAY_INTERVAL_SECONDS:-2}
       TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD:?Set TRAINING_DB_PASSWORD}
       PLAN_CATALOG_SOURCE: ${PLAN_CATALOG_SOURCE:-}
       LOAD_ADJUSTMENT_POLICY: ${LOAD_ADJUSTMENT_POLICY:-}
@@ -95,6 +145,41 @@ services:
       catalog:
         condition: service_healthy
       clients:
+        condition: service_healthy
+  engagement:
+    <<: *engagement
+    command: sh -c 'alembic -c backend/engagement/alembic.ini upgrade head && exec uvicorn backend.engagement.main:app --host 0.0.0.0'
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).read()"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    depends_on:
+      engagement-db-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      clients:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+  celery-worker:
+    <<: *engagement
+    command: celery -A backend.engagement.celery_app worker --loglevel=info
+    depends_on:
+      engagement:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+  celery-beat:
+    <<: *engagement
+    command: celery -A backend.engagement.celery_app beat --loglevel=info --schedule=/tmp/celerybeat-schedule
+    depends_on:
+      engagement:
+        condition: service_healthy
+      redis:
         condition: service_healthy
   frontend-build:
     build:
@@ -118,6 +203,8 @@ services:
       clients:
         condition: service_started
       training:
+        condition: service_started
+      engagement:
         condition: service_started
       frontend-build:
         condition: service_completed_successfully

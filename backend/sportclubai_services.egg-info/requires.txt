@@ -1,0 +1,12 @@
+fastapi<1,>=0.115
+uvicorn<1,>=0.34
+SQLAlchemy<3,>=2.0
+psycopg[binary]<4,>=3.2
+alembic<2,>=1.14
+httpx<1,>=0.28
+
+[catalog]
+Owlready2==0.51
+
+[test]
+pytest<10,>=8

@@ -242,6 +242,7 @@ onBeforeUnmount(() => { operation += 1 })
     <button v-if="hasMore" type="button" :disabled="pending" @click="load(false)">Загрузить ещё</button>
     <p><RouterLink to="/app/login">К форме входа</RouterLink></p>
     <p><RouterLink to="/staff/training/visits">Подтверждённые посещения</RouterLink></p>
+    <p><RouterLink to="/staff/engagement/campaigns">Кампании</RouterLink> · <RouterLink to="/staff/engagement/deliveries">История отправок</RouterLink></p>
   </main>
 </template>
 
