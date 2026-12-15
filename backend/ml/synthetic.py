@@ -87,22 +87,52 @@ def _history(client: SyntheticClient, observed_until: datetime) -> Iterator[Hist
             yield HistoryObservation(client_id=client.client_id, as_of=as_of, features=features, label=label)
 
 
+def _ensure_recent_visits(client_id: UUID, weekdays: list[int], today, end, visits: list[SyntheticVisit], workouts: list[SyntheticWorkout], rng: Random, tz) -> None:
+    """Гарантируем посещаемость в течение последних 90 дней (3 месяца),
+    но без строгой регулярности — чтобы сохранялись разные метки оттока."""
+    def days_ago(visit) -> int:
+        return (today - visit.visited_at.astimezone(tz).date()).days
+
+    recent = [v for v in visits if 0 <= days_ago(v) <= 90]
+    if recent:
+        return
+    # Нет визитов за 90 дней — добавим несколько в начале окна,
+    # оставив хвост окна пустым для возможности метки оттока.
+    added = 0
+    for offset in range(90, -1, -1):
+        target_date = today - timedelta(days=offset)
+        if target_date.isoweekday() not in weekdays:
+            continue
+        stamp = datetime.combine(target_date, time(rng.randint(8, 20)), tz).astimezone(UTC)
+        if stamp > end:
+            continue
+        visits.append(SyntheticVisit(id=uuid5(client_id, f"recent_visit/{offset}"), visited_at=stamp))
+        added += 1
+        if added >= 3:
+            break
+
+
 def _events(client_id: UUID, weekdays: list[int], end: datetime):
     rng = Random(uuid5(client_id, "events").int)
     tz = club_tz()
     today = end.astimezone(tz).date()
     frequency = rng.choice((0.2, 0.5, 0.9))
-    # Some clients progressively reduce attendance and then stop visiting.
+    # Раньше посещаемость могла прекращаться, но не раньше чем за 90 дней до today.
     stop = rng.randint(10, 65) if rng.random() < 0.35 else 0
     visits, workouts = [], []
     for days in range(179, 0, -1):
         date = today - days * DAY
-        if date.isoweekday() not in weekdays or days <= stop:
+        if date.isoweekday() not in weekdays:
+            continue
+        # Не обрываем посещаемость в последние 90 дней (минимум 3 месяца).
+        if stop and days <= stop and days > 90:
             continue
         probability = frequency * (min(1, (days - stop) / 45) if stop else 1)
         if visits and rng.random() > probability:
             continue
         stamp = datetime.combine(date, time(rng.randint(8, 20)), tz).astimezone(UTC)
+        if stamp > end:
+            continue
         visits.append(SyntheticVisit(id=uuid5(client_id, f"visit/{days}"), visited_at=stamp))
         if workouts and rng.random() < 0.2:
             continue
@@ -112,6 +142,13 @@ def _events(client_id: UUID, weekdays: list[int], end: datetime):
             weekday=date.isoweekday(), rpe=effort if rng.random() > 0.15 else None,
             high_fatigue=effort >= 8 if rng.random() > 0.15 else None,
         ))
+    _ensure_recent_visits(client_id, weekdays, today, end, visits, workouts, rng, tz)
+    # Убираем возможные дубликаты и сортируем по времени.
+    unique: dict[datetime, SyntheticVisit] = {}
+    for v in visits:
+        if v.visited_at not in unique or v.id < unique[v.visited_at].id:
+            unique[v.visited_at] = v
+    visits = [unique[dt] for dt in sorted(unique)]
     return visits, workouts
 
 
