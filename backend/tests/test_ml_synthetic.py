@@ -1,6 +1,8 @@
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from random import Random
+from uuid import uuid4
 
 import pytest
 
@@ -117,3 +119,35 @@ def test_invalid_features_and_naive_time_are_rejected():
                         mean_rpe_30d=11, high_fatigue_fraction_30d=2)
     with pytest.raises(ValueError):
         ReplacementFeatures(duration_distance=float("nan"), level_distance=1, candidate_minutes=20, max_minutes=30)
+
+
+def test_synthetic_recent_history_adds_second_distinct_visit_without_fake_workout(monkeypatch):
+    from backend.ml.synthetic import SyntheticVisit, _ensure_recent_visits
+
+    monkeypatch.setenv('CLUB_TIMEZONE', 'Europe/Berlin')
+    end = datetime(2026, 4, 1, tzinfo=UTC)
+    tz = club_tz()
+    visits = [SyntheticVisit(id=uuid4(), visited_at=end - DAY)]
+    workouts = []
+    _ensure_recent_visits(uuid4(), [1, 3], end.astimezone(tz).date(), end, visits, workouts, Random(42), tz)
+    recent = [v for v in visits if window_start(end, 80) < v.visited_at <= end]
+    assert len({v.visited_at for v in recent}) >= 2
+    assert len({v.id for v in visits}) == len(visits)
+    assert workouts == []
+
+
+def test_synthetic_boundary_visit_is_not_counted_as_recent(monkeypatch):
+    from backend.ml.synthetic import SyntheticVisit, _ensure_recent_visits
+
+    monkeypatch.setenv('CLUB_TIMEZONE', 'Europe/Berlin')
+    end = datetime(2026, 4, 1, tzinfo=UTC)
+    tz = club_tz()
+    visits = [SyntheticVisit(id=uuid4(), visited_at=window_start(end, 80))]
+    _ensure_recent_visits(uuid4(), [2, 4], end.astimezone(tz).date(), end, visits, [], Random(3), tz)
+    assert len({v.visited_at for v in visits if window_start(end, 80) < v.visited_at <= end}) >= 2
+
+
+def test_new_demo_population_has_sufficient_history_without_hiding_empty_case():
+    data = make_dataset(20261215, 100, END, namespace='demo')
+    assert all(history_features([v.visited_at for v in c.visits], c.workouts, END) is not None for c in data.clients)
+    assert history_features([], [], END) is None

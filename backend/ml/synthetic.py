@@ -9,7 +9,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 
 from backend.catalog.main import demo_data
 from backend.clock import club_tz
-from backend.ml.contracts import DATA_SOURCE, HistoryFeatures, ReplacementFeatures, history_features
+from backend.ml.contracts import DATA_SOURCE, HistoryFeatures, ReplacementFeatures, history_features, window_start
 from backend.plan_contract import (
     Candidate, CatalogEvaluation, Day, Explanation, Level, PlanAnswers, PlanContext,
     PlanOption, PlanPosition, PlanTemplate, TemplateCatalog, TrainingProfile,
@@ -88,28 +88,27 @@ def _history(client: SyntheticClient, observed_until: datetime) -> Iterator[Hist
 
 
 def _ensure_recent_visits(client_id: UUID, weekdays: list[int], today, end, visits: list[SyntheticVisit], workouts: list[SyntheticWorkout], rng: Random, tz) -> None:
-    """Гарантируем посещаемость в течение последних 90 дней (3 месяца),
-    но без строгой регулярности — чтобы сохранялись разные метки оттока."""
-    def days_ago(visit) -> int:
-        return (today - visit.visited_at.astimezone(tz).date()).days
-
-    recent = [v for v in visits if 0 <= days_ago(v) <= 90]
-    if recent:
-        return
-    # Нет визитов за 90 дней — добавим несколько в начале окна,
-    # оставив хвост окна пустым для возможности метки оттока.
-    added = 0
-    for offset in range(90, -1, -1):
+    """Ensure two visits inside the last 80 local-calendar days, without inventing workouts."""
+    lower_bound = window_start(end, 80)
+    existing_times = {v.visited_at for v in visits}
+    existing_ids = {v.id for v in visits}
+    recent = {stamp for stamp in existing_times if lower_bound < stamp <= end}
+    for offset in range(80, -1, -1):
+        if len(recent) >= 2:
+            break
         target_date = today - timedelta(days=offset)
         if target_date.isoweekday() not in weekdays:
             continue
         stamp = datetime.combine(target_date, time(rng.randint(8, 20)), tz).astimezone(UTC)
-        if stamp > end:
+        visit_id = uuid5(client_id, f"recent_visit/{offset}")
+        if not lower_bound < stamp <= end or stamp in existing_times or visit_id in existing_ids:
             continue
-        visits.append(SyntheticVisit(id=uuid5(client_id, f"recent_visit/{offset}"), visited_at=stamp))
-        added += 1
-        if added >= 3:
-            break
+        visits.append(SyntheticVisit(id=visit_id, visited_at=stamp))
+        recent.add(stamp)
+        existing_times.add(stamp)
+        existing_ids.add(visit_id)
+    if len(recent) < 2:
+        raise ValueError("Cannot build two recent visits for the supplied schedule")
 
 
 def _events(client_id: UUID, weekdays: list[int], end: datetime):
