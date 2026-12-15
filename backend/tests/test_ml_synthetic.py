@@ -1,0 +1,119 @@
+from collections import defaultdict
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from backend.clock import club_tz
+from backend.ml.contracts import HistoryFeatures, ReplacementFeatures, history_features, window_start
+from backend.ml.synthetic import absence_label, make_dataset
+
+END = datetime(2026, 12, 15, 11, tzinfo=UTC)
+DAY = timedelta(days=1)
+
+
+def test_deterministic_data_and_separate_populations():
+    first = make_dataset(42, 8, END)
+    assert first == make_dataset(42, 8, END)
+    for other in (make_dataset(43, 8, END), make_dataset(42, 8, END, namespace="demo")):
+        assert {c.client_id for c in first.clients}.isdisjoint(c.client_id for c in other.clients)
+        assert [v.visited_at for v in first.clients[0].visits] != [v.visited_at for v in other.clients[0].visits]
+
+
+def test_demo_clients_have_compatible_schedules_and_workouts(monkeypatch, fixtures):
+    monkeypatch.setenv("DATABASE_URL", "sqlite://")
+    from backend.clients import questionnaire
+
+    monkeypatch.setattr(questionnaire, "references", lambda: fixtures["synthetic_catalog"]["form_references"])
+    clients = make_dataset(20261215, 100, END, namespace="demo").clients
+    assert len(clients) == len({client.client_id for client in clients}) == 100
+    assert len({c.answers.experience_level for c in clients}) == 3
+    assert len({c.answers.preferred_session_minutes for c in clients}) > 1
+    assert len({c.answers.limitations_status for c in clients}) == 2
+    assert len({c.plan.template_key for c in clients}) > 1
+    assert len({w.rpe for c in clients for w in c.workouts}) > 3
+    for client in clients:
+        answers = client.answers
+        questionnaire.validate_answers(answers.model_dump(), complete=True)
+        assert client.visits and client.workouts
+        assert len(client.plan.sessions) == answers.sessions_per_week
+        days = {s.weekday for s in client.plan.sessions}
+        assert days <= set(answers.available_weekdays)
+        assert all(s.estimated_total_minutes <= answers.max_session_minutes for s in client.plan.sessions)
+        assert all(p.slot_focus == answers.goal_code for s in client.plan.sessions for p in s.positions)
+        visits = [v.visited_at for v in client.visits]
+        assert visits == sorted(set(visits)) and visits[-1] <= END
+        for workout in client.workouts:
+            assert workout.weekday in days
+            assert workout.started_at.astimezone(club_tz()).isoweekday() == workout.weekday
+            assert workout.started_at <= END
+            assert any(visit <= workout.started_at < visit + timedelta(hours=1) for visit in visits)
+
+
+def test_history_excludes_future_and_old_events_and_preserves_missing_values(monkeypatch):
+    monkeypatch.setenv("CLUB_TIMEZONE", "Asia/Novosibirsk")
+    visits = [END - 90 * DAY, END - 30 * DAY, END + DAY]
+    assert history_features(visits, [], END) is None
+    visits.append(END - DAY)
+    workouts = [
+        SimpleNamespace(started_at=END, rpe=None, high_fatigue=None),
+        SimpleNamespace(started_at=END + DAY, rpe=9, high_fatigue=True),
+        SimpleNamespace(started_at=END - 30 * DAY, rpe=4, high_fatigue=False),
+    ]
+    assert history_features(visits, workouts, END) == HistoryFeatures(
+        visits_30d=1, days_since_visit=1, workouts_30d=1,
+        mean_rpe_30d=None, high_fatigue_fraction_30d=None,
+    )
+
+
+def test_local_calendar_window_accounts_for_dst(monkeypatch):
+    monkeypatch.setenv("CLUB_TIMEZONE", "Europe/Berlin")
+    end = datetime(2026, 4, 1, 0, tzinfo=UTC)
+    assert window_start(end, 30) == datetime(2026, 3, 2, 1, tzinfo=UTC)
+    history = history_features([end - 3 * DAY, end - timedelta(hours=3)], [], end)
+    assert history.days_since_visit == 1
+
+
+def test_absence_requires_full_horizon_and_counts_only_subsequent_visits():
+    assert absence_label([], END, END + 29 * DAY) is None
+    assert absence_label([END, END + 31 * DAY], END, END + 30 * DAY) == 1
+    assert absence_label([END + 30 * DAY], END, END + 30 * DAY) == 0
+
+
+def test_observations_have_both_classes_and_labels_match_actual_events():
+    data = make_dataset(42, 50, END)
+    assert data.data_source == "synthetic_v1"
+    assert {row.label for row in data.history} == {0, 1}
+    assert len({row.as_of for row in data.history}) >= 2
+    clients = {c.client_id: c for c in data.clients}
+    for row in data.history:
+        horizon = row.as_of + 30 * DAY
+        assert horizon <= END
+        visits = [v.visited_at for v in clients[row.client_id].visits]
+        assert row.features.visits_30d == sum(row.as_of - 30 * DAY < v <= row.as_of for v in visits)
+        assert row.label == int(not any(row.as_of < v <= horizon for v in visits))
+
+    groups = defaultdict(list)
+    assert {row.label for row in data.replacements} == {0, 1}
+    assert {row.as_of for row in data.replacements} == {END - i * DAY for i in (90, 60, 30)}
+    for row in data.replacements:
+        client = clients[row.client_id]
+        assert client.answers.limitations_status == "none_confirmed"
+        assert row.as_of <= END
+        assert row.features.candidate_minutes + client.plan.sessions[0].overhead_minutes <= row.features.max_minutes
+        assert row.baseline_rank[:2] == (row.features.duration_distance, row.features.level_distance)
+        groups[row.request_id].append(row)
+    for rows in groups.values():
+        assert len({row.client_id for row in rows}) == 1
+        assert len({row.as_of for row in rows}) == 1
+        assert len(rows) > 3
+
+
+def test_invalid_features_and_naive_time_are_rejected():
+    with pytest.raises(ValueError):
+        make_dataset(42, 1, END.replace(tzinfo=None))
+    with pytest.raises(ValueError):
+        HistoryFeatures(visits_30d=-1, days_since_visit=0, workouts_30d=1,
+                        mean_rpe_30d=11, high_fatigue_fraction_30d=2)
+    with pytest.raises(ValueError):
+        ReplacementFeatures(duration_distance=float("nan"), level_distance=1, candidate_minutes=20, max_minutes=30)

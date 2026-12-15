@@ -1,0 +1,60 @@
+"""Input contracts shared by offline training and serving."""
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
+from typing import Protocol
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from backend.clock import calendar_days, club_tz
+
+DATA_SOURCE = "synthetic_v1"
+
+
+class HistoryFeatures(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+    visits_30d: int = Field(ge=0)
+    days_since_visit: int = Field(ge=0)
+    workouts_30d: int = Field(ge=0)
+    mean_rpe_30d: float | None = Field(ge=0, le=10)
+    high_fatigue_fraction_30d: float | None = Field(ge=0, le=1)
+
+
+class ReplacementFeatures(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+    duration_distance: float = Field(ge=0)
+    level_distance: int = Field(ge=0, le=2)
+    candidate_minutes: int = Field(gt=0)
+    max_minutes: int = Field(gt=0)
+
+
+class Workout(Protocol):
+    started_at: datetime
+    rpe: int | None
+    high_fatigue: bool | None
+
+
+def window_start(as_of: datetime, days: int) -> datetime:
+    """Exclusive lower bound at the same local club time, including across DST."""
+    if as_of.utcoffset() is None:
+        raise ValueError("as_of must be timezone-aware")
+    return (as_of.astimezone(club_tz()) - timedelta(days=days)).astimezone(UTC)
+
+
+def history_features(
+    visits: Iterable[datetime], workouts: Iterable[Workout], as_of: datetime,
+) -> HistoryFeatures | None:
+    start = window_start(as_of, 90)
+    recent = [visit for visit in visits if start < visit <= as_of]
+    if len(recent) < 2:
+        return None
+    month = window_start(as_of, 30)
+    sessions = [w for w in workouts if month < w.started_at <= as_of]
+    efforts = [w.rpe for w in sessions if w.rpe is not None]
+    fatigue = [w.high_fatigue for w in sessions if w.high_fatigue is not None]
+    return HistoryFeatures(
+        visits_30d=sum(visit > month for visit in recent),
+        days_since_visit=calendar_days(max(recent), as_of),
+        workouts_30d=len(sessions),
+        mean_rpe_30d=sum(efforts) / len(efforts) if efforts else None,
+        high_fatigue_fraction_30d=sum(fatigue) / len(fatigue) if fatigue else None,
+    )
