@@ -20,4 +20,7 @@ ENV PATH="${JAVA_HOME}/bin:${PATH}"
 RUN pip install --no-cache-dir 'pytest>=8,<10' 'httpx>=0.28,<1'
 
 # Keep the default target as the Java-free runtime image used by Compose.
+FROM app AS ml-trainer
+RUN pip install --no-cache-dir '/tmp/project[ml]'
+
 FROM app AS runtime

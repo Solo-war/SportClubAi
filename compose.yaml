@@ -134,6 +134,9 @@ services:
       PLAN_CATALOG_SOURCE: ${PLAN_CATALOG_SOURCE:-}
       LOAD_ADJUSTMENT_POLICY: ${LOAD_ADJUSTMENT_POLICY:-}
       CLUB_TIMEZONE: ${CLUB_TIMEZONE:-Asia/Novosibirsk}
+      ML_MODEL_DIR: /ml-models
+    volumes:
+      - ml_models:/ml-models:ro
     command: sh -c 'alembic -c backend/training/alembic.ini upgrade head && exec uvicorn backend.training.main:app --host 0.0.0.0'
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2).close()"]
@@ -149,6 +152,11 @@ services:
         condition: service_healthy
   engagement:
     <<: *engagement
+    environment:
+      <<: *engagement-env
+      ML_MODEL_DIR: /ml-models
+    volumes:
+      - ml_models:/ml-models:ro
     command: sh -c 'alembic -c backend/engagement/alembic.ini upgrade head && exec uvicorn backend.engagement.main:app --host 0.0.0.0'
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).read()"]
@@ -188,6 +196,14 @@ services:
       dockerfile: infra/frontend/Dockerfile
     volumes:
       - frontend_dist:/frontend-dist
+  ml-trainer:
+    profiles: ["ml-tools"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: ml-trainer
+    volumes:
+      - ml_models:/ml-models
   gateway:
     image: nginx:latest
     ports:
@@ -212,3 +228,4 @@ services:
 volumes:
   clients_data:
   frontend_dist:
+  ml_models:
