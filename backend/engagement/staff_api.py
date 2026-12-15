@@ -34,6 +34,7 @@ from backend.engagement.dss import (
     client_enabled_channels,
     recommend_and_save_strategy,
 )
+from backend.engagement.ml_predictions import Prediction, predict_staff_batch
 from backend.engagement.models import ActivitySummary, Campaign, DeliveryAttempt, Message, RetentionDecision
 from backend.engagement.risk import RiskUpdateResult, apply_bayesian_risk_update, set_client_risk_prior
 
@@ -422,6 +423,7 @@ class RetentionClientItem(BaseModel):
     risk_model_version: str | None
     risk_updated_at: datetime | None
     enabled_channels: list[str]
+    ml_prediction: Prediction | None = None
 
 
 class RetentionClientListResponse(BaseModel):
@@ -612,23 +614,27 @@ def _to_risk_response(db: Session, client_id: UUID, result: RiskUpdateResult) ->
     )
 
 
-@router.get("/clients")
+@router.get("/clients", response_model_exclude_unset=True)
 def list_retention_clients(request: Request, db: DB, staff: Staff) -> RetentionClientListResponse:
     """List all assigned clients with attendance status, zero-visit visibility, risk, and channels."""
     assigned_ids = list(dict.fromkeys(staff_client_ids(request)))
     if not assigned_ids:
         return RetentionClientListResponse(items=[])
+    now_utc = utc_now()
+    predictions = predict_staff_batch(assigned_ids, now_utc)
     summaries = {
         row.client_id: row
         for row in db.scalars(
             select(ActivitySummary).where(ActivitySummary.client_id.in_(assigned_ids))
         ).all()
     }
-    now_utc = utc_now()
     items = [
         _build_retention_client_item(db, cid, summaries.get(cid), now_utc)
         for cid in assigned_ids
     ]
+    for item in items:
+        if item.client_id in predictions:
+            item.ml_prediction = predictions[item.client_id]
     items.sort(
         key=lambda item: (
             -(item.days_absent if item.days_absent is not None else -1),

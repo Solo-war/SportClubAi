@@ -39,6 +39,14 @@ const riskErrorLabels = {
   NO_CONFIRMED_VISIT: 'У клиента нет подтверждённых визитов для оценки риска',
 }
 
+const predictionStatus = {
+  insufficient_history: 'Недостаточно истории',
+  history_unavailable: 'История временно недоступна',
+  model_unavailable: 'Модель недоступна',
+}
+const predictionDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' })
+const probability = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1 })
+
 const strategyLabels = {
   Strat_SoftReturnLightPlan: 'Щадящий возврат с лёгким планом',
   Strat_PersonalCheckIn: 'Персональная проверка тренера',
@@ -323,11 +331,38 @@ onBeforeUnmount(() => {
           {{ client.days_absent === null || client.days_absent === undefined ? 'Визитов ещё не было' : `${client.days_absent} дн.` }}
         </p>
         <p>
-          <strong>Риск ухода:</strong>
-          <span class="risk-value">{{ formatScore(client.risk_score) }}</span>
+          <strong>{{ client.ml_prediction ? 'Сохранённая оценка риска ухода' : 'Риск ухода' }}:</strong>
+          <span v-if="client.ml_prediction && client.risk_score == null" class="risk-value">Оценка недоступна</span>
+          <span v-else class="risk-value">{{ formatScore(client.risk_score) }}</span>
           <span v-if="client.risk_source" class="risk-meta"> ({{ client.risk_source }})</span>
+          <time v-if="client.risk_updated_at" class="risk-meta" :datetime="client.risk_updated_at">
+            · {{ predictionDate.format(new Date(client.risk_updated_at)) }}
+          </time>
         </p>
         <p><strong>Каналы:</strong> {{ formatChannels(client.enabled_channels) }}</p>
+      </div>
+
+      <div v-if="client.ml_prediction" class="ml-prediction">
+        <div class="client-head">
+          <h4>Учебный прогноз ML</h4>
+          <time class="risk-meta" :datetime="client.ml_prediction.risk.as_of">
+            {{ predictionDate.format(new Date(client.ml_prediction.risk.as_of)) }}
+          </time>
+        </div>
+        <div class="client-metrics">
+          <strong v-if="client.ml_prediction.cluster.status === 'ready'">
+            Группа {{ client.ml_prediction.cluster.value + 1 }}
+          </strong>
+          <p v-else>Группа · {{ predictionStatus[client.ml_prediction.cluster.status] }}</p>
+          <p>
+            Риск отсутствия визитов в ближайшие 30 дней ·
+            <strong v-if="client.ml_prediction.risk.status === 'ready'">
+              {{ probability.format(client.ml_prediction.risk.value) }}
+            </strong>
+            <span v-else>{{ predictionStatus[client.ml_prediction.risk.status] }}</span>
+          </p>
+        </div>
+        <p class="risk-meta">Модели обучены на синтетических данных.</p>
       </div>
 
       <div class="client-subsection">
@@ -557,7 +592,7 @@ onBeforeUnmount(() => {
 .risk-block label, .dss-controls label { display: grid; gap: .35rem; }
 .dss-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1rem; }
 .checkbox-inline { display: inline-flex !important; align-items: center; gap: .4rem; min-height: 2.75rem; }
-.dss-result { display: grid; gap: .75rem; padding: .85rem 1rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface-elevated); }
+.ml-prediction, .dss-result { display: grid; gap: .75rem; padding: .85rem 1rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface-elevated); }
 .close-call-banner { display: grid; gap: .4rem; padding: .75rem 1rem; border: 1px solid #d7b46a; border-left-width: 4px; border-radius: .65rem; background: #2c2618; color: #f6e3b4; }
 .close-call-list { margin: 0; padding-left: 1.25rem; }
 .tradeoff-note { font-size: .9rem; color: #e8d39e; }
