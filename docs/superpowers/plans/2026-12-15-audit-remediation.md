@@ -41,7 +41,7 @@
 
 Интегратор первым делом создаёт отдельную ветку/worktree от `435b282` (или фиксирует новый HEAD и повторно сверяет аудит). Задача 0 — единолично. Затем независимые ветви: **A: 3 → 4 → 5**, **B: 1 → 2**, **C: 6**, **D: 7 → 8**. Внутри ветви задачи последовательны. Задачи 1/5 меняют Compose, 3/7 — генератор и фикстуры, 2/6 — миграции и seed: таких исполнителей одновременно не запускать на общей файловой системе; использовать отдельные worktree и поочерёдно интегрировать коммиты. Задачи 9–10 запускает интегратор после объединения всех ветвей. Не более двух параллельных исполнителей плюс интегратор; каждой ветви — свои имена Compose-проектов, порты и тома. При одном агенте — последовательность 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10.
 
-### Задача 0: Фиксация базы и воспроизводимый стенд
+### Task 0: Фиксация базы и воспроизводимый стенд
 
 **Files:** проверить `.env.example`, `compose.yaml`, `backend/tests/conftest.py`; новые исходные файлы не создавать.
 
@@ -51,7 +51,7 @@
 - [ ] Поднять отдельный тестовый стенд по README; сохранить исходы `npm run build`, `python -m pytest backend/tests -q -rs` и `npx playwright test --workers=1`, включая skip/fail. Ожидание: воспроизвести аудит или явно описать различия среды; отсутствие некоторых live-проверок не считать успехом.
 - [ ] Зафиксировать ожидаемое количество реальных и синтетических записей до тестов. Для всех следующих тестов использовать новые имена проектов/томов; реальные учётные данные не помещать в журнал.
 
-### Задача 1: Устойчивый старт и сохранение манифеста
+### Task 1: Устойчивый старт и сохранение манифеста
 
 **Files:** `backend/demo/init_demo.py`, `compose.yaml`, создать `scripts/start-demo.sh`, тест `backend/tests/test_demo_start.py`, дополнить `backend/tests/test_ml_demo_seed.py`.
 
@@ -63,7 +63,7 @@
 - [ ] Скрипт последовательно выполняет основной `docker compose up -d --build --wait`, `docker compose --profile demo run --rm --no-deps demo-init`, затем только при успехе `docker compose up -d --force-recreate --no-deps --wait training engagement`; проверяет доступность через разрешённые API. Не добавлять зависимость Training от `demo-init`: в Compose это образовало бы цикл. Секреты не выводить.
 - [ ] Запустить `python -m pytest backend/tests/test_demo_start.py -q` и изолированные тесты манифеста; ожидание PASS, проверены пустой/старый том, перезапуск, ошибка seed и отсутствие утечки пароля. Коммит: `git add -- scripts/start-demo.sh compose.yaml backend/demo/init_demo.py backend/tests/test_demo_start.py backend/tests/test_ml_demo_seed.py && git commit -m 'fix: persist and await demo initialization'`.
 
-### Задача 2: Сверка и восстановление обработки учебных событий
+### Task 2: Сверка и восстановление обработки учебных событий
 
 **Files:** `backend/engagement/seed_ml_clients.py`, `backend/engagement/models.py`, новая миграция `backend/engagement/migrations/versions/0003_demo_seed_ledger.py`, тест `backend/tests/test_ml_demo_seed.py`.
 
@@ -74,7 +74,7 @@
 - [ ] Реализовать миграцию и сверку известных событий по клиенту, типу и digest. Новые события сортировать по `(occurred_at, event_id)` и обрабатывать по существующим правилам; ledger и сводку сохранять атомарно. Старый том без достоверного ledger не восстанавливать по одному UUID: сообщить причину и сохранить данные. Изменять только Engagement БД.
 - [ ] Выполнить `RUN_ML_SEED_TEST=1 WEB_PORT=0 MAILPIT_PORT=0 python -m pytest backend/tests/test_ml_demo_seed.py -q` на отдельном Compose-проекте и миграционный тест старой БД: PASS. Коммитнуть пути задачи поимённо.
 
-### Задача 3: Достаточно учебных замен без изменения первичного подбора
+### Task 3: Достаточно учебных замен без изменения первичного подбора
 
 **Files:** `backend/plan_contract.py`, `backend/training/replacement.py`, `backend/training/templates.py`, `backend/demo/fixtures.json`, `backend/tests/test_ml_replacement.py`, `backend/tests/test_plan_requests.py`, `backend/tests/test_replacement_publication.py`.
 
@@ -85,7 +85,7 @@
 - [ ] Добавить только учебные кандидаты и отдельные replacement-пулы с их явным происхождением. Проверить в `_read_production`/валідации шаблонов, что при наличии нового поля неизвестные IRI отклоняются в обоих пулах. Старые JSON без поля продолжают читаться. Не подделывать сведения для OWL.
 - [ ] Проверить старый synthetic снимок с версиями `demo-synthetic-1`/`demo-template-1`: новое вычисление даёт новые версии, старые options не публикуются без штатной повторной проверки, повтор idempotency key возвращает прежний сохранённый результат. Не удалять старые планы и seed. `python -m pytest backend/tests/test_ml_replacement.py backend/tests/test_plan_requests.py backend/tests/test_replacement_publication.py -q`: PASS. Коммитнуть пути задачи.
 
-### Задача 4: Второе учебное назначение
+### Task 4: Второе учебное назначение
 
 **Files:** `backend/demo/fixtures.json`, `backend/clients/questionnaire.py`, `src/profileLabels.js`, `backend/ml/{contracts,synthetic,train,inference}.py`, `backend/training/ml_replacement.py`, `backend/tests/test_form_options.py`, `backend/tests/test_ml_synthetic.py`, `backend/tests/test_ml_models.py`, `backend/tests/test_ml_replacement.py`, `tests/browser/questionnaire.spec.js`.
 
@@ -96,7 +96,7 @@
 - [ ] В `ReplacementFeatures` добавить `is_cardio: int = 0` с разрешёнными значениями 0 или 1; использовать признак одинаково при генерации и инференсе, явно обновить схему и `model_version` модели замен на v2. Тестами проверить отсутствие расхождений sklearn/JSON, обработку обеих целей и резервную сортировку при старом или несовместимом артефакте. При смене модели не переобучать или заменять её автоматически; запустить штатную ручную команду и перезапустить сервисы.
 - [ ] Проверить фиксацию версий каталогов задачи 3, непересечение тренировочной/валидационной/демо-выборок и возможность обучения при обеих целях; при обучении пометить, какие признаки/метки являются искусственными. Выполнить `python -m pytest backend/tests/test_form_options.py backend/tests/test_ml_synthetic.py backend/tests/test_ml_models.py backend/tests/test_ml_replacement.py -q` и браузерный тест анкеты: PASS. Коммитнуть пути задачи.
 
-### Задача 5: Учебная демонстрация реального OWL-пути
+### Task 5: Учебная демонстрация реального OWL-пути
 
 **Files:** `backend/catalog/main.py`, `backend/catalog/supplement.py`, `backend/catalog/client.py`, `backend/plan_contract.py`, `backend/training/templates.py`, `src/PlanRequestView.vue`, учебный профиль/файлы `backend/demo/owl/`, `compose.yaml`, тесты `backend/tests/test_catalog_supplement.py`, `backend/tests/test_ontology_admission.py`, новый `backend/tests/test_owl_demo_live.py`.
 
@@ -107,7 +107,7 @@
 - [ ] Расширить `CatalogEvaluation` и цепочку Catalog → Training → клиент необязательным `dataset_origin`; значение `educational_fixture` устанавливать только для явно настроенного учебного профиля и показывать в интерфейсе. Старые ответы без поля принимать; успешный статус загрузки учебного supplement не должен называться медицинским подтверждением. Тестировать также невозможность включения учебного профиля при обычных production-путях и запрет смешивания источников в одном запросе.
 - [ ] Выполнить `python -m pytest backend/tests/test_catalog_supplement.py backend/tests/test_ontology_admission.py -q`; построить `ontology-verifier` и выполнить `docker run --rm <audit-ontology-image> python -m pytest backend/tests/test_ontology_reasoning.py -q`; выполнить `test_owl_demo_live.py` в новом `owl-demo` стенде. Ожидание PASS; в итогах отдельно указать, доступен ли успешный план и чего недостаёт для настоящего каталога. Коммитнуть пути задачи.
 
-### Задача 6: Происхождение клиента и пакетная загрузка каналов
+### Task 6: Происхождение клиента и пакетная загрузка каналов
 
 **Files:** `backend/clients/auth.py`, `backend/clients/seed_ml_clients.py`, новая Clients миграция `backend/clients/migrations/versions/0005_client_origin.py`, `backend/auth_client.py`, `backend/engagement/staff_api.py`, `backend/engagement/dss.py`, `src/StaffRetentionPanel.vue`; тесты `backend/tests/test_staff_access.py`, `backend/tests/test_ml_staff.py`, `tests/browser/ml-demo.spec.js`.
 
@@ -118,7 +118,7 @@
 - [ ] Заменить N запросов `client_enabled_channels` в списке одним запросом по назначенным UUID; оставить ту же семантику `inbox` для отсутствующей записи и существующих настроек. Тестами проверить равные ответы для 1 и 100 клиентов, постоянное количество SQL-запросов и отсутствие выдачи неназначенных данных.
 - [ ] Запустить `python -m pytest backend/tests/test_staff_access.py backend/tests/test_ml_staff.py -q` и `npx playwright test tests/browser/ml-demo.spec.js --workers=1`: PASS. Проверить миграцию чистой и старой БД и отсутствие клинических данных/токенов в ответе. Коммитнуть пути задачи.
 
-### Задача 7: Минимальная история и контроль времени
+### Task 7: Минимальная история и контроль времени
 
 **Files:** `backend/ml/synthetic.py`, `backend/tests/test_ml_synthetic.py`, `backend/tests/test_ml_features.py`.
 
@@ -128,7 +128,7 @@
 - [ ] Реализовать исправление без дублирования UUID/дат и без фальшивых тренировок для добавленных посещений. Уже созданных клиентов не изменять; для них корректно показывать fallback. Метки ухода получают полный 30-дневный горизонт, будущие признаки не используются.
 - [ ] `python -m pytest backend/tests/test_ml_synthetic.py backend/tests/test_ml_features.py backend/tests/test_ml_models.py -q`: PASS; повторить обучение и зафиксировать новые метрики как синтетические. Коммитнуть пути задачи.
 
-### Задача 8: Надёжность браузерных тестов
+### Task 8: Надёжность браузерных тестов
 
 **Files:** `tests/browser/staff-engagement.spec.js`, `tests/browser/workout-journal.spec.js`; при необходимости общий тестовый helper в `tests/browser/`.
 
@@ -139,7 +139,7 @@
 - [ ] В тесте времени проверить `Date.parse(started_at) >= Date.parse(published)` и сохранение секунд/точности без требования фиксированных трёх символов; проверить один случай миллисекунд с конечным нулём и другой без него.
 - [ ] `npx playwright test tests/browser/staff-engagement.spec.js tests/browser/workout-journal.spec.js --workers=1` и `npx playwright test tests/browser/workout-journal.spec.js --grep 'default start time' --repeat-each=20 --workers=1`: все PASS; результат фиксируется вместе с исходной средой. Коммитнуть тесты.
 
-### Задача 9: Документация, происхождение и измерения
+### Task 9: Документация, происхождение и измерения
 
 **Files:** `README.md`, `docs/project/2026-12-11-project-status.md`; по необходимости добавить датированную запись `docs/project/2026-12-15-audit-remediation-status.md`.
 
@@ -149,7 +149,7 @@
 - [ ] Документировать источники упражнений, назначение флагов и fallback, ограничение на настоящие данные, непроверенные Android/нагрузку и лицензированные данные. Безопасное восстановление старого тома описать как fail-closed; не предлагать удалять данные для успеха запуска.
 - [ ] Проверить команды на новом изолированном стенде с отдельными портами; убедиться, что документация не содержит паролей действующего окружения и не предлагает публиковать экспериментальные медицинские сведения. Коммитнуть документацию.
 
-### Задача 10: Полная повторная приёмка и отчёт
+### Task 10: Полная повторная приёмка и отчёт
 
 **Files:** `docs/project/2026-12-15-audit-remediation-status.md`; исправления находок — только соответствующими задачами.
 
