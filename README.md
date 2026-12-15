@@ -20,10 +20,36 @@ export ML_DEMO_PASSWORD='demo123'
 docker volume create sportclubai-ml-seed
 docker compose run --rm --no-deps -v sportclubai-ml-seed:/seed -e ML_DEMO_SEED=1 engagement python -m backend.demo.seed_ml_clients --manifest /seed/demo.json --count 100 --seed 20261215
 docker compose run --rm --no-deps -v sportclubai-ml-seed:/seed -e ML_DEMO_SEED=1 -e ML_DEMO_PASSWORD clients python -m backend.clients.seed_ml_clients --manifest /seed/demo.json
-docker compose run --rm --no-deps -v sportclubai-ml-seed:/seed -e ML_DEMO_SEED=1 training python -m backend.training.seed_ml_clients --manifest /seed/demo.json
-docker compose run --rm --no-deps -v sportclubai-ml-seed:/seed -e ML_DEMO_SEED=1 engagement python -m backend.engagement.seed_ml_clients --manifest /seed/demo.json
-docker compose run --rm --no-deps -v sportclubai-ml-seed:/seed -e ML_DEMO_SEED=1 training python -m backend.training.seed_ml_clients --manifest /seed/demo.json --ack
+docker compose run --rm --no-deps -v sportclubai-ml-seed:/seed -e ML_DEMO_SEED=1 -e ML_DEMO_PASSWORD training python -m backend.training.seed_ml_clients --manifest /seed/demo.json
+docker compose run --rm --no-deps -v sportclubai-ml-seed:/seed -e ML_DEMO_SEED=1 -e ML_DEMO_PASSWORD engagement python -m backend.engagement.seed_ml_clients --manifest /seed/demo.json
+docker compose run --rm --no-deps -v sportclubai-ml-seed:/seed -e ML_DEMO_SEED=1 -e ML_DEMO_PASSWORD training python -m backend.training.seed_ml_clients --manifest /seed/demo.json --ack
 unset ML_DEMO_PASSWORD
+```
+
+### Быстрый старт учебного демо (одна команда)
+
+Профиль `demo` поднимает весь стек, создаёт сотрудника `coach`, засеивает 100 синтетических клиентов с посещаемостью за 3 месяца, обучает модели (`seed 42`) и пишет артефакты в том `ml_models`. Требуется `ML_DEMO_SEED=1` и `ML_DEMO_PASSWORD`:
+
+```sh
+export ML_DEMO_PASSWORD='demo123'
+docker compose --profile demo up -d --build --wait
+```
+
+После чего пересоздайте `training` и `engagement`, чтобы они подхватили обученные модели:
+
+```sh
+docker compose up -d --force-recreate --no-deps training engagement
+```
+
+Вход в кабинет сотрудника: `coach` / пароль из `ML_DEMO_PASSWORD`. В разделе `/staff/engagement/campaigns` отобразятся 100 клиентов с учебными группами (`Группа 1/2/3`) и прогнозами ML для клиентов с достаточной историей; у клиентов без недостаточной истории показывается прозрачный статус без выдуманных чисел.
+
+При повторном запуске профиля `demo` сценарий идемпотентен: не дублирует пользователей, клиентов или события.
+
+Если вместо профиля `demo` нужна отдельная модель, используйте профиль `ml-tools`:
+
+```sh
+docker compose --profile ml-tools run --rm ml-trainer python -m backend.ml.train --output /ml-models --seed 42
+docker compose up -d --force-recreate --no-deps training engagement
 ```
 
 При прерывании повторите все пять команд с тем же томом и паролем. На момент этой версии анкета поддерживает одну цель, `lower_body_strength`; учебные клиенты различаются по опыту, расписанию, длительности, ограничениям и истории. Часть учебных планов приостановлена, если сведения об ограничениях недостаточны. Вход сотрудника и его раздел кампаний описаны ниже.

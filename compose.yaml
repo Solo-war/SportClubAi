@@ -204,6 +204,39 @@ services:
       target: ml-trainer
     volumes:
       - ml_models:/ml-models
+  demo-init:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: ml-trainer
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgresql+psycopg://clients:${POSTGRES_PASSWORD}@db/clients_db
+      TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD}
+      ENGAGEMENT_DB_PASSWORD: ${ENGAGEMENT_DB_PASSWORD}
+      CLIENTS_URL: http://clients:8000
+      TRAINING_URL: http://training:8000
+      ENGAGEMENT_URL: http://engagement:8000
+      CATALOG_URL: http://catalog:8000
+      PLAN_CATALOG_SOURCE: synthetic
+      ML_MODEL_DIR: /ml-models
+      ML_DEMO_SEED: "1"
+      ML_DEMO_PASSWORD: ${ML_DEMO_PASSWORD}
+      SEED_COUNT: 100
+      SEED_SEED: 20261215
+    volumes:
+      - ml_models:/ml-models
+    depends_on:
+      db:
+        condition: service_healthy
+      training:
+        condition: service_healthy
+      engagement:
+        condition: service_healthy
+      clients:
+        condition: service_healthy
+    command: python -m backend.demo.init_demo
   gateway:
     image: nginx:latest
     ports:
