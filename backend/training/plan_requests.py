@@ -23,8 +23,9 @@ from backend.training.replacement import (
     calculate_replacement, load_replacement_base, replacement_pool, require_replacement_base,
 )
 from backend.training.review_evidence import apply_review_evidence
+from backend.training.soft_return import calculate_soft_return, require_soft_return_base
 from backend.training.templates import load_templates, runtime_templates
-from backend.training.validation import POLICY_VERSION, load_validation_inputs
+from backend.training.validation import POLICY_VERSION, load_validation_inputs, require_current_context
 
 router = APIRouter(prefix="/api/v1/plans/requests")
 DB = Annotated[Session, Depends(database)]
@@ -68,6 +69,7 @@ def render(db, request):
         base_plan_version_id=request.base_plan_version_id, item_id=request.item_id,
         input_versions=request.input_versions, diagnostics=request.diagnostics,
         load_adjustment=request.load_adjustment_snapshot,
+        soft_return=request.soft_return_snapshot,
         options=[
             {"option_id": option.id, "template_key": option.template_key, "template_level": option.template_level,
              "sessions": option.snapshot, "explanation": option.explanation}
@@ -141,6 +143,31 @@ def save_options(db, request_id, options):
         ))
 
 
+def _prepare_revision_inputs(db: Session, actor: UUID, current, check_inputs):
+    """Release DB locks, load external context/catalog inputs, and capture any ApiError."""
+    db.rollback()
+    try:
+        validation_inputs = load_validation_inputs(actor, current.sessions)
+        check_inputs(validation_inputs)
+        return validation_inputs, None
+    except ApiError as error:
+        return None, error
+
+
+def _persist_revision_request(
+    db: Session, actor: UUID, key: str, payload_hash: str, request: PlanRequest, option,
+) -> tuple[PlanRequestResult, bool]:
+    db.add(request)
+    db.flush()
+    db.add(OperationKey(actor_id=actor, operation_scope=SCOPE, key=key,
+                        payload_fingerprint=payload_hash, result_id=request.id))
+    if option is not None:
+        save_options(db, request.id, [option])
+    result = render(db, request)
+    db.commit()
+    return result, False
+
+
 def generate_adjustment(
     payload: GenerateRequest, db: Session, actor: UUID, key: str, payload_hash: str,
 ) -> tuple[PlanRequestResult, bool]:
@@ -156,13 +183,7 @@ def generate_adjustment(
     current, _ = snapshot(db, actor)
     if current is None or current.plan_version_id != version_id:
         raise ApiError(409, "STALE_OPTIONS", "Текущая версия плана изменилась")
-    db.rollback()
-    input_error = None
-    try:
-        validation_inputs = load_validation_inputs(actor, current.sessions)
-        check_adjustment_inputs(validation_inputs)
-    except ApiError as error:
-        input_error = error
+    validation_inputs, input_error = _prepare_revision_inputs(db, actor, current, check_adjustment_inputs)
 
     lock_client(db, actor)
     existing = replay(db, actor, actor, key, payload_hash)
@@ -179,15 +200,46 @@ def generate_adjustment(
         context_snapshot=validation_inputs.context.model_dump(mode="json"),
         input_versions=validation_inputs.versions.model_dump(mode="json"), result_status=status, diagnostics=[],
     )
-    db.add(request)
-    db.flush()
-    db.add(OperationKey(actor_id=actor, operation_scope=SCOPE, key=key,
-                        payload_fingerprint=payload_hash, result_id=request.id))
-    if option is not None:
-        save_options(db, request.id, [option])
-    result = render(db, request)
-    db.commit()
-    return result, False
+    return _persist_revision_request(db, actor, key, payload_hash, request, option)
+
+
+def generate_soft_return(
+    payload: GenerateRequest, db: Session, actor: UUID, key: str, payload_hash: str,
+) -> tuple[PlanRequestResult, bool]:
+    from backend.training.current_plan import snapshot
+
+    lock_client(db, actor)
+    existing = replay(db, actor, actor, key, payload_hash)
+    if existing is not None:
+        return existing, True
+    version_id = payload.base_plan_version_id
+    require_soft_return_base(db, actor, version_id)
+    current, _ = snapshot(db, actor)
+    if current is None or current.plan_version_id != version_id:
+        raise ApiError(409, "STALE_OPTIONS", "Текущая версия плана изменилась")
+    validation_inputs, input_error = _prepare_revision_inputs(db, actor, current, require_current_context)
+
+    lock_client(db, actor)
+    existing = replay(db, actor, actor, key, payload_hash)
+    if existing is not None:
+        return existing, True
+    version = require_soft_return_base(db, actor, version_id)
+    if input_error is not None:
+        raise input_error
+
+    status, details, option = calculate_soft_return(
+        db, current, version, validation_inputs,
+        explicit_break_days=payload.break_days, explicit_rpe=payload.rpe,
+    )
+    request = PlanRequest(
+        id=uuid4(), client_id=actor, initiated_by=actor, mode="soft_return",
+        base_plan_version_id=version_id,
+        soft_return_snapshot=details.model_dump(mode="json"),
+        context_snapshot=validation_inputs.context.model_dump(mode="json"),
+        input_versions=validation_inputs.versions.model_dump(mode="json"),
+        result_status=status, diagnostics=[],
+    )
+    return _persist_revision_request(db, actor, key, payload_hash, request, option)
 
 
 def generate_for_client(
@@ -204,10 +256,15 @@ def generate_for_client(
     mode_error = ApiError(422, "MODE_FIELDS_INVALID", "Проверьте режим и исходные данные расчёта")
     if payload.mode == "adjust_load":
         if (actor_id != client_id or payload.base_plan_version_id is None or payload.workout_id is None
-                or "item_id" in payload.model_fields_set):
+                or {"item_id", "break_days", "rpe"} & payload.model_fields_set):
             raise mode_error
         return generate_adjustment(payload, db, client_id, key, payload_hash)
-    if "workout_id" in payload.model_fields_set:
+    if payload.mode == "soft_return":
+        if (actor_id != client_id or payload.base_plan_version_id is None
+                or {"item_id", "workout_id"} & payload.model_fields_set):
+            raise mode_error
+        return generate_soft_return(payload, db, client_id, key, payload_hash)
+    if {"workout_id", "break_days", "rpe"} & payload.model_fields_set:
         raise mode_error
     if payload.mode == "new_plan":
         if {"base_plan_version_id", "item_id"} & payload.model_fields_set:

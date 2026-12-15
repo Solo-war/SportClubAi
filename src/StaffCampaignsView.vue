@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from './api/client.js'
+import StaffRetentionPanel from './StaffRetentionPanel.vue'
 
 const router = useRouter()
 const campaigns = ref([])
@@ -42,6 +43,17 @@ const channelLabels = {
 
 function formatChannels(channels) {
   return (channels ?? []).map((channel) => channelLabels[channel] ?? channel).join(', ')
+}
+
+function applyCampaignDraft(draft) {
+  if (!draft) return
+  const validChannels = (draft.channels ?? []).filter((ch) => ch === 'inbox' || ch === 'email')
+  form.name = draft.name ?? ''
+  form.subject_template = draft.subject_template ?? ''
+  form.body_template = draft.body_template ?? ''
+  form.channels = validChannels.length ? validChannels : ['inbox']
+  form.action_path = draft.action_path ?? ''
+  notice.value = 'Черновик кампании подставлен из СППР'
 }
 
 async function handleUnauthorized(failure) {
@@ -183,6 +195,8 @@ onBeforeUnmount(() => {
         <button type="button" @click="retryAction?.()">Повторить</button>
       </div>
     </div>
+
+    <StaffRetentionPanel @apply-draft="applyCampaignDraft" />
 
     <section aria-labelledby="create-campaign-title">
       <h2 id="create-campaign-title">Новая кампания</h2>

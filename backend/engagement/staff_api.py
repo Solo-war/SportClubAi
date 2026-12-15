@@ -1,18 +1,41 @@
 from datetime import datetime
+import math
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
+from fastapi import APIRouter, Body, Depends, Query, Request
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import case, select, update
 from sqlalchemy.orm import Session
 
-from backend.auth_client import StaffIdentity, check_staff_session, staff_client_ids
+from backend.auth_client import StaffIdentity, check_staff_session, require_staff_client, staff_client_ids
 from backend.common import ApiError
-from backend.engagement.campaigns import AudienceCandidate, preview_campaign_audience
-from backend.engagement.clock import ensure_utc, utc_now
+from backend.engagement.campaigns import (
+    AudienceCandidate,
+    effective_attendance_status,
+    is_early_owl_signal,
+    preview_campaign_audience,
+)
+from backend.engagement.clock import absence_days, ensure_utc, utc_now
 from backend.engagement.db import database
-from backend.engagement.models import ActivitySummary, Campaign, DeliveryAttempt, Message
+from backend.engagement.dss import (
+    CRITERIA_KEYS,
+    CampaignDraft,
+    StrategyEvaluation,
+    client_enabled_channels,
+    recommend_and_save_strategy,
+)
+from backend.engagement.models import ActivitySummary, Campaign, DeliveryAttempt, Message, RetentionDecision
+from backend.engagement.risk import RiskUpdateResult, apply_bayesian_risk_update, set_client_risk_prior
 
 router = APIRouter(prefix="/api/v1/staff/engagement")
 DB = Annotated[Session, Depends(database)]
@@ -21,6 +44,22 @@ Staff = Annotated[StaffIdentity, Depends(check_staff_session)]
 Channel = Literal["inbox", "email"]
 CampaignStatus = Literal["active", "paused"]
 MessageStatus = Literal["queued", "sent", "cancelled", "failed", "uncertain"]
+VisitStatus = Literal["has_visits", "no_visits_yet"]
+AttendanceStatus = Literal["active", "sleeping"]
+RiskPreset = Literal["return_visit_confirmed", "contraindication_complaint", "custom"]
+WeightProfile = Literal["balanced", "retention_priority", "custom"]
+
+
+def _parse_numeric_float(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("Значение должно быть числом")
+    num = float(value)
+    if not math.isfinite(num):
+        raise ValueError("Значение должно быть конечным числом")
+    return num
+
+
+StrictNumber = Annotated[float, BeforeValidator(_parse_numeric_float)]
 
 
 def _normalize_required_text(value: str, *, max_length: int | None, label: str) -> str:
@@ -366,3 +405,349 @@ def list_deliveries(
         for msg, campaign_name in page_rows
     ]
     return DeliveryListResponse(items=items, has_more=has_more)
+
+
+class RetentionClientItem(BaseModel):
+    client_id: UUID
+    visit_status: VisitStatus
+    last_visited_at: datetime | None
+    days_absent: int | None
+    current_status: AttendanceStatus | None
+    previous_status: AttendanceStatus | None
+    is_returning: bool
+    returning_since: datetime | None
+    early_signal: bool
+    risk_score: float | None
+    risk_source: str | None
+    risk_model_version: str | None
+    risk_updated_at: datetime | None
+    enabled_channels: list[str]
+
+
+class RetentionClientListResponse(BaseModel):
+    items: list[RetentionClientItem]
+
+
+class SetPriorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operation: Literal["set_prior"]
+    prior: StrictNumber
+    risk_source: str
+
+
+class BayesianUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operation: Literal["bayesian_update"]
+    preset: RiskPreset
+    evidence_ref: str | None = None
+    prior: StrictNumber | None = None
+    p_e_given_h: StrictNumber | None = None
+    p_e_given_not_h: StrictNumber | None = None
+    evidence_source: str | None = None
+
+
+RiskUpdateRequest = Annotated[
+    SetPriorRequest | BayesianUpdateRequest,
+    Field(discriminator="operation"),
+]
+
+
+class RiskUpdateResponse(BaseModel):
+    client_id: UUID
+    operation: Literal["set_prior", "bayesian_update"]
+    evidence_key: str
+    prior_score: float | None
+    risk_score: float
+    risk_source: str
+    risk_model_version: str
+    risk_updated_at: datetime
+    current_status: AttendanceStatus
+    previous_status: AttendanceStatus | None
+    is_returning: bool
+
+
+class RecommendStrategyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    weight_profile: WeightProfile = "balanced"
+    custom_weights: tuple[StrictNumber, StrictNumber, StrictNumber, StrictNumber] | None = None
+    include_unavailable_demo_channels: StrictBool = False
+
+    @field_validator("custom_weights", mode="before")
+    @classmethod
+    def _normalize_custom_weights(cls, value: object) -> object:
+        if isinstance(value, dict):
+            if set(value.keys()) != set(CRITERIA_KEYS):
+                raise ValueError("custom_weights должен содержать все 4 критерия")
+            return tuple(value[key] for key in CRITERIA_KEYS)
+        return value
+
+    @model_validator(mode="after")
+    def _validate_weights(self) -> "RecommendStrategyRequest":
+        if self.weight_profile == "custom":
+            if self.custom_weights is None:
+                raise ValueError("Укажите custom_weights для профиля custom")
+            if any(weight < 0.0 for weight in self.custom_weights):
+                raise ValueError("Веса критериев не могут быть отрицательными")
+            if abs(sum(self.custom_weights) - 1.0) > 1e-6:
+                raise ValueError("Сумма весов custom_weights должна быть равна 1.0")
+        elif self.custom_weights is not None:
+            raise ValueError("custom_weights допустим только при weight_profile='custom'")
+        return self
+
+
+class StrategyRecommendationResponse(BaseModel):
+    decision_id: UUID
+    client_id: UUID
+    weight_profile: str
+    weights: dict[str, float]
+    available_channels: list[str]
+    recommended_strategy: str | None
+    close_call: bool
+    leader_changes_under_alt_weights: bool
+    pareto_ids: list[str]
+    ranked: list[StrategyEvaluation]
+    excluded: list[StrategyEvaluation]
+    suggested_campaign_draft: CampaignDraft | None
+    model_version: str
+    created_at: datetime
+
+
+class DecisionHistoryItem(BaseModel):
+    decision_id: UUID
+    client_id: UUID
+    staff_id: UUID
+    weight_profile: str
+    weights: dict[str, float]
+    available_channels: list[str]
+    pareto_ids: list[str]
+    ranked: list[StrategyEvaluation]
+    excluded: list[StrategyEvaluation]
+    recommended_strategy: str | None
+    close_call: bool
+    model_version: str
+    created_at: datetime
+
+
+class DecisionHistoryResponse(BaseModel):
+    items: list[DecisionHistoryItem]
+
+
+def _build_retention_client_item(
+    db: Session,
+    client_id: UUID,
+    summary: ActivitySummary | None,
+    now_utc: datetime,
+) -> RetentionClientItem:
+    enabled_channels = client_enabled_channels(db, client_id)
+    if summary is None:
+        return RetentionClientItem(
+            client_id=client_id,
+            visit_status="no_visits_yet",
+            last_visited_at=None,
+            days_absent=None,
+            current_status=None,
+            previous_status=None,
+            is_returning=False,
+            returning_since=None,
+            early_signal=False,
+            risk_score=None,
+            risk_source=None,
+            risk_model_version=None,
+            risk_updated_at=None,
+            enabled_channels=enabled_channels,
+        )
+
+    days = absence_days(summary.last_visited_at, now_utc)
+    current_status, is_returning = effective_attendance_status(summary, now_utc)
+    return RetentionClientItem(
+        client_id=client_id,
+        visit_status="has_visits",
+        last_visited_at=ensure_utc(summary.last_visited_at),
+        days_absent=days,
+        current_status=current_status,
+        previous_status=summary.previous_status,
+        is_returning=is_returning,
+        returning_since=(
+            ensure_utc(summary.returning_since)
+            if is_returning and summary.returning_since is not None
+            else None
+        ),
+        early_signal=is_early_owl_signal(days, summary.risk_score),
+        risk_score=summary.risk_score,
+        risk_source=summary.risk_source,
+        risk_model_version=summary.risk_model_version,
+        risk_updated_at=ensure_utc(summary.risk_updated_at) if summary.risk_updated_at is not None else None,
+        enabled_channels=enabled_channels,
+    )
+
+
+def _to_risk_response(db: Session, client_id: UUID, result: RiskUpdateResult) -> RiskUpdateResponse:
+    summary = db.get(ActivitySummary, client_id)
+    if summary is not None:
+        current_status, is_returning = effective_attendance_status(summary, result.risk_updated_at)
+        previous_status = summary.previous_status
+    else:
+        current_status = result.current_status
+        previous_status = result.previous_status
+        is_returning = (
+            result.current_status == "active"
+            and result.previous_status == "sleeping"
+            and result.returning_since is not None
+        )
+    return RiskUpdateResponse(
+        client_id=result.client_id,
+        operation=result.operation,
+        evidence_key=result.evidence_key,
+        prior_score=result.prior_score,
+        risk_score=result.risk_score,
+        risk_source=result.risk_source,
+        risk_model_version=result.risk_model_version,
+        risk_updated_at=ensure_utc(result.risk_updated_at),
+        current_status=current_status,
+        previous_status=previous_status,
+        is_returning=is_returning,
+    )
+
+
+@router.get("/clients")
+def list_retention_clients(request: Request, db: DB, staff: Staff) -> RetentionClientListResponse:
+    """List all assigned clients with attendance status, zero-visit visibility, risk, and channels."""
+    assigned_ids = list(dict.fromkeys(staff_client_ids(request)))
+    if not assigned_ids:
+        return RetentionClientListResponse(items=[])
+    summaries = {
+        row.client_id: row
+        for row in db.scalars(
+            select(ActivitySummary).where(ActivitySummary.client_id.in_(assigned_ids))
+        ).all()
+    }
+    now_utc = utc_now()
+    items = [
+        _build_retention_client_item(db, cid, summaries.get(cid), now_utc)
+        for cid in assigned_ids
+    ]
+    items.sort(
+        key=lambda item: (
+            -(item.days_absent if item.days_absent is not None else -1),
+            str(item.client_id),
+        )
+    )
+    return RetentionClientListResponse(items=items)
+
+
+@router.post("/clients/{client_id}/risk")
+def update_client_risk(
+    client_id: UUID,
+    payload: RiskUpdateRequest,
+    request: Request,
+    db: DB,
+    staff: Staff,
+) -> RiskUpdateResponse:
+    """Set baseline risk prior or apply duplicate-safe Bayesian risk update for an assigned client."""
+    require_staff_client(request, client_id)
+    if isinstance(payload, SetPriorRequest):
+        result = set_client_risk_prior(
+            db,
+            client_id=client_id,
+            staff_id=staff.actor_id,
+            prior=payload.prior,
+            risk_source=payload.risk_source,
+        )
+    else:
+        result = apply_bayesian_risk_update(
+            db,
+            client_id=client_id,
+            staff_id=staff.actor_id,
+            preset=payload.preset,
+            evidence_ref=payload.evidence_ref,
+            prior=payload.prior,
+            p_e_given_h=payload.p_e_given_h,
+            p_e_given_not_h=payload.p_e_given_not_h,
+            evidence_source=payload.evidence_source,
+        )
+    return _to_risk_response(db, client_id, result)
+
+
+@router.post("/clients/{client_id}/recommend-strategy")
+def recommend_client_strategy(
+    client_id: UUID,
+    request: Request,
+    db: DB,
+    staff: Staff,
+    payload: Annotated[RecommendStrategyRequest | None, Body()] = None,
+) -> StrategyRecommendationResponse:
+    """Evaluate retention strategies via DSS for an assigned client and persist a decision snapshot."""
+    require_staff_client(request, client_id)
+    effective_payload = payload or RecommendStrategyRequest()
+    try:
+        decision, result = recommend_and_save_strategy(
+            db,
+            client_id=client_id,
+            staff_id=staff.actor_id,
+            weight_profile=effective_payload.weight_profile,
+            custom_weights=effective_payload.custom_weights,
+            include_unavailable_demo_channels=effective_payload.include_unavailable_demo_channels,
+        )
+    except ValueError as exc:
+        raise ApiError(422, "INVALID_INPUT", str(exc)) from exc
+
+    return StrategyRecommendationResponse(
+        decision_id=decision.id,
+        client_id=decision.client_id,
+        weight_profile=result.weight_profile,
+        weights=dict(result.weights),
+        available_channels=list(result.available_channels),
+        recommended_strategy=result.recommended_strategy,
+        close_call=result.close_call,
+        leader_changes_under_alt_weights=result.leader_changes_under_alt_weights,
+        pareto_ids=list(result.pareto_ids),
+        ranked=list(result.ranked),
+        excluded=list(result.excluded),
+        suggested_campaign_draft=result.suggested_campaign_draft,
+        model_version=result.model_version,
+        created_at=ensure_utc(decision.created_at),
+    )
+
+
+@router.get("/clients/{client_id}/decisions")
+def list_client_decisions(
+    client_id: UUID,
+    request: Request,
+    db: DB,
+    staff: Staff,
+    limit: Annotated[int, Query(ge=1, le=20)] = 20,
+) -> DecisionHistoryResponse:
+    """List persisted DSS retention strategy snapshots for an assigned client (newest first)."""
+    require_staff_client(request, client_id)
+    rows = db.scalars(
+        select(RetentionDecision)
+        .where(RetentionDecision.client_id == client_id)
+        .order_by(RetentionDecision.created_at.desc(), RetentionDecision.id.desc())
+        .limit(limit)
+    ).all()
+    items = [
+        DecisionHistoryItem(
+            decision_id=row.id,
+            client_id=row.client_id,
+            staff_id=row.staff_id,
+            weight_profile=row.weight_profile,
+            weights=dict(row.weights or {}),
+            available_channels=list(row.available_channels or []),
+            pareto_ids=list(row.pareto_ids or []),
+            ranked=[StrategyEvaluation.model_validate(item) for item in (row.ranked_results or [])],
+            excluded=[
+                StrategyEvaluation.model_validate(item)
+                for item in (row.candidates_snapshot or [])
+                if item.get("excluded")
+            ],
+            recommended_strategy=row.recommended_strategy,
+            close_call=bool(row.close_call),
+            model_version=row.model_version,
+            created_at=ensure_utc(row.created_at),
+        )
+        for row in rows
+    ]
+    return DecisionHistoryResponse(items=items)

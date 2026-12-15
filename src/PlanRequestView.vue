@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from './api/client.js'
 import { levels, weekdays } from './profileLabels.js'
@@ -15,7 +15,10 @@ const selectedId = ref(null)
 const confirmationError = ref(null)
 const replacementContext = ref(null)
 const loadContext = ref(null)
+const softReturnContext = ref(null)
+const softReturnForm = reactive({ break_days: '', rpe: '' })
 const terminalLoadCodes = new Set(['STALE_OPTIONS', 'LOAD_ADJUSTMENT_DISABLED', 'OPTION_NOT_ELIGIBLE'])
+const terminalSoftReturnCodes = new Set(['STALE_OPTIONS', 'OPTION_NOT_ELIGIBLE'])
 let operation = 0
 
 const reasons = {
@@ -26,6 +29,9 @@ const reasons = {
   LOAD_SIGNALS_UNKNOWN: 'Недостаточно сведений об усилии и усталости',
   NO_LOAD_SIGNAL: 'Нет сигнала по имеющимся данным.',
   NO_ADJUSTABLE_LOAD: 'Для этой записи не удалось подобрать допустимое изменение нагрузки.',
+  SOFT_RETURN_APPLIED: 'Подобран щадящий вариант нагрузки после перерыва по модели Мамдани.',
+  BREAK_DAYS_REQUIRED: 'Не удалось автоматически определить длительность перерыва. Укажите количество дней перерыва вручную.',
+  NO_SOFT_RETURN_REDUCTION_NEEDED: 'Снижение нагрузки по модели не требуется: коэффициент нагрузки не меньше 1.0.',
   SESSION_TIME_LIMIT_EXCEEDED: 'Варианты превышают лимит длительности занятия.',
   NO_TEMPLATE_FOR_GOAL: 'Для этой цели и числа занятий пока нет шаблона.',
   KNOWN_CONTRAINDICATION: 'Есть конфликт с указанным ограничением.',
@@ -34,6 +40,24 @@ const reasons = {
   LIMITATION_EVIDENCE_MISSING: 'Для проверки ограничений не хватает сведений.',
   CATALOG_NOT_VERIFIED: 'Запись каталога требует проверки.',
   CATALOG_DATA_INCOMPLETE: 'Не хватает сведений о позиции.',
+}
+
+const breakDaysSourceLabels = {
+  explicit: 'указано вручную',
+  confirmed_visits: 'по подтверждённым визитам',
+}
+
+const rpeSourceLabels = {
+  explicit: 'указан вручную',
+  latest_workout: 'по последней тренировке',
+  default_neutral: 'нейтральное значение по умолчанию',
+}
+
+function softReturnReasonText(code) {
+  if (code === 'NO_ADJUSTABLE_LOAD') {
+    return 'Для позиций плана не удалось подобрать допустимое снижение нагрузки (уже минимальные значения).'
+  }
+  return reasons[code] ?? code
 }
 
 function optionTitle(option) {
@@ -78,7 +102,10 @@ function diagnosticExplanation(diagnostic) {
 }
 
 function terminalLoadFailure() {
-  return result.value?.mode === 'adjust_load' && confirmationError.value && terminalLoadCodes.has(confirmationError.value.code)
+  if (!confirmationError.value) return false
+  if (result.value?.mode === 'adjust_load') return terminalLoadCodes.has(confirmationError.value.code)
+  if (result.value?.mode === 'soft_return') return terminalSoftReturnCodes.has(confirmationError.value.code)
+  return false
 }
 
 async function act(action) {
@@ -112,10 +139,16 @@ function readReplacementContext() {
   if (query.mode === 'adjust_load' && query.base_plan_version_id && query.workout_id) {
     loadContext.value = { mode: 'adjust_load', base_plan_version_id: String(query.base_plan_version_id), workout_id: String(query.workout_id) }
   } else loadContext.value = null
+  if (query.mode === 'soft_return' && query.base_plan_version_id) {
+    softReturnContext.value = { mode: 'soft_return', base_plan_version_id: String(query.base_plan_version_id) }
+  } else softReturnContext.value = null
 }
 
 function replacementUrl() {
-  const context = result.value ?? replacementContext.value
+  const context = result.value ?? replacementContext.value ?? softReturnContext.value
+  if (context?.mode === 'soft_return') {
+    return { path: '/app/plans/new', query: { mode: 'soft_return', base_plan_version_id: context.base_plan_version_id } }
+  }
   if (context?.mode !== 'replace_item') return '/app/plans/new'
   return { path: '/app/plans/new', query: { mode: 'replace_item', base_plan_version_id: context.base_plan_version_id, item_id: context.item_id, item_name: context.item_name ?? '' } }
 }
@@ -123,12 +156,29 @@ function replacementUrl() {
 function generate() {
   if (pending.value) return
   return act(async (isCurrent) => {
-    const requestBody = loadContext.value
-      ? { ...loadContext.value }
-      : replacementContext.value
-        ? { mode: 'replace_item', base_plan_version_id: replacementContext.value.base_plan_version_id, item_id: replacementContext.value.item_id }
-        : { mode: 'new_plan' }
-    const storage = `${attemptStorage}:${requestBody.mode}:${requestBody.base_plan_version_id ?? 'new'}:${requestBody.item_id ?? requestBody.workout_id ?? 'new'}`
+    let requestBody
+    if (loadContext.value) {
+      requestBody = { ...loadContext.value }
+    } else if (softReturnContext.value) {
+      requestBody = {
+        mode: 'soft_return',
+        base_plan_version_id: softReturnContext.value.base_plan_version_id,
+      }
+      if (softReturnForm.break_days !== '' && softReturnForm.break_days !== null && softReturnForm.break_days !== undefined) {
+        requestBody.break_days = Number(softReturnForm.break_days)
+      }
+      if (softReturnForm.rpe !== '' && softReturnForm.rpe !== null && softReturnForm.rpe !== undefined) {
+        requestBody.rpe = Number(softReturnForm.rpe)
+      }
+    } else if (replacementContext.value) {
+      requestBody = { mode: 'replace_item', base_plan_version_id: replacementContext.value.base_plan_version_id, item_id: replacementContext.value.item_id }
+    } else {
+      requestBody = { mode: 'new_plan' }
+    }
+    const contextKey = requestBody.item_id
+      ?? requestBody.workout_id
+      ?? (requestBody.mode === 'soft_return' ? `${requestBody.break_days ?? 'auto'}-${requestBody.rpe ?? 'auto'}` : 'new')
+    const storage = `${attemptStorage}:${requestBody.mode}:${requestBody.base_plan_version_id ?? 'new'}:${contextKey}`
     const key = sessionStorage.getItem(storage) ?? crypto.randomUUID()
     sessionStorage.setItem(storage, key)
     const data = await api(endpoint, {
@@ -155,14 +205,19 @@ async function confirmSelection() {
     sessionStorage.setItem(storage, key)
     try {
       await api(`${endpoint}/${requestId}/confirm`, {
-        method: 'POST', headers: { 'Idempotency-Key': key }, body: ['replace_item', 'adjust_load'].includes(result.value.mode)
+        method: 'POST', headers: { 'Idempotency-Key': key }, body: ['replace_item', 'adjust_load', 'soft_return'].includes(result.value.mode)
           ? { option_id: optionId, base_plan_version_id: result.value.base_plan_version_id }
           : { option_id: optionId },
       })
       sessionStorage.removeItem(storage)
       if (isCurrent()) await router.push('/app/plans/current')
     } catch (failure) {
-      if (result.value.mode === 'adjust_load' && terminalLoadCodes.has(failure.code)) sessionStorage.removeItem(storage)
+      if (
+        (result.value.mode === 'adjust_load' && terminalLoadCodes.has(failure.code))
+        || (result.value.mode === 'soft_return' && terminalSoftReturnCodes.has(failure.code))
+      ) {
+        sessionStorage.removeItem(storage)
+      }
       if (isCurrent()) confirmationError.value = failure
       throw failure
     }
@@ -191,6 +246,7 @@ watch(() => route.fullPath, () => {
     <h1>Варианты плана</h1>
     <p v-if="replacementContext" class="request-intro">Заменить: {{ replacementContext.item_name || replacementContext.item_id }}</p>
     <p v-else-if="loadContext || result?.mode === 'adjust_load'" class="request-intro">Пересмотр нагрузки по записи тренировки.</p>
+    <p v-else-if="softReturnContext || result?.mode === 'soft_return'" class="request-intro">Щадящий возврат после перерыва на основе нечёткой модели нагрузки.</p>
     <p v-else class="request-intro">Сравните длительность и состав занятий перед подтверждением.</p>
     <p v-if="pending" role="status">{{ route.params.requestId ? 'Загружаем результат…' : 'Подбираем варианты…' }}</p>
     <div v-if="error" role="alert">
@@ -198,9 +254,11 @@ watch(() => route.fullPath, () => {
       <RouterLink v-if="error.code === 'PROFILE_INCOMPLETE'" to="/app/questionnaire">Открыть анкету</RouterLink>
       <RouterLink v-else-if="['REQUEST_ALREADY_CONFIRMED', 'PLAN_ALREADY_EXISTS'].includes(error.code)" to="/app/plans/current">Открыть текущий план</RouterLink>
       <RouterLink v-else-if="error.code === 'STALE_OPTIONS' && replacementContext" to="/app/plans/current">Открыть актуальный план и выбрать позицию снова</RouterLink>
+      <RouterLink v-else-if="error.code === 'STALE_OPTIONS' && softReturnContext" to="/app/plans/current">Открыть актуальный план и повторить расчёт</RouterLink>
       <RouterLink v-else-if="loadContext && terminalLoadCodes.has(error.code)" to="/app/workouts">Открыть журнал и пересчитать</RouterLink>
       <template v-else-if="confirmationError">
         <RouterLink v-if="error.code === 'STALE_OPTIONS' && result?.mode === 'replace_item'" to="/app/plans/current">Открыть актуальный план и выбрать позицию снова</RouterLink>
+        <RouterLink v-else-if="result?.mode === 'soft_return' && terminalSoftReturnCodes.has(error.code)" to="/app/plans/current">Открыть актуальный план</RouterLink>
         <RouterLink v-else-if="terminalLoadFailure()" to="/app/workouts">Открыть журнал и пересчитать</RouterLink>
         <RouterLink v-else-if="error.code === 'STALE_OPTIONS'" to="/app/plans/new">Пересчитать варианты</RouterLink>
         <button v-else type="button" :disabled="pending" @click="confirmSelection">Повторить подтверждение</button>
@@ -210,12 +268,48 @@ watch(() => route.fullPath, () => {
       </button>
     </div>
 
-    <button v-if="!route.params.requestId && !pending && !error" type="button" @click="generate">
+    <form v-if="!route.params.requestId && softReturnContext" class="form-panel soft-return-form" @submit.prevent="generate">
+      <label>
+        Длительность перерыва (дней, необязательно)
+        <input v-model="softReturnForm.break_days" type="number" min="1" max="365" placeholder="Автоматически по визитам" :disabled="pending" />
+      </label>
+      <label>
+        Ощущаемая нагрузка RPE (1–10, необязательно)
+        <input v-model="softReturnForm.rpe" type="number" min="1" max="10" placeholder="По последней тренировке или 5" :disabled="pending" />
+      </label>
+      <div class="form-actions">
+        <button type="submit" :disabled="pending">Рассчитать щадящий возврат</button>
+      </div>
+    </form>
+    <button v-else-if="!route.params.requestId && !pending && !error" type="button" @click="generate">
       {{ loadContext ? 'Пересмотреть нагрузку' : replacementContext ? 'Подобрать замену' : 'Подобрать варианты' }}
     </button>
 
     <template v-if="result">
       <p v-if="result.confirmation"><RouterLink to="/app/plans/current">План подтверждён. Открыть текущий план</RouterLink></p>
+      <section v-if="result.mode === 'soft_return' && result.soft_return" class="form-panel diagnostics" aria-label="Расчёт щадящего возврата">
+        <h2>Расчёт щадящего возврата</h2>
+        <h3 v-if="result.status === 'no_options'">Щадящий возврат недоступен</h3>
+        <h3 v-else-if="result.status === 'needs_info'">Уточните длительность перерыва</h3>
+        <p>Версия плана {{ result.soft_return.base_version_no }} · Модель {{ result.soft_return.model_version }}</p>
+        <p>
+          Перерыв: {{ result.soft_return.break_days ?? 'не определено' }}<template v-if="result.soft_return.break_days != null"> дн.</template>
+          <template v-if="result.soft_return.break_days_source"> ({{ breakDaysSourceLabels[result.soft_return.break_days_source] ?? result.soft_return.break_days_source }})</template>
+          · RPE: {{ result.soft_return.rpe ?? 'не указано' }}
+          <template v-if="result.soft_return.rpe_source"> ({{ rpeSourceLabels[result.soft_return.rpe_source] ?? result.soft_return.rpe_source }})</template>
+        </p>
+        <p v-if="result.soft_return.k_load !== null && result.soft_return.k_load !== undefined">
+          Коэффициент нагрузки k_load: <strong>{{ Number(result.soft_return.k_load).toFixed(2) }}</strong>
+        </p>
+        <ul v-if="result.soft_return.reason_codes?.length">
+          <li v-for="code in result.soft_return.reason_codes" :key="code">{{ softReturnReasonText(code) }}</li>
+        </ul>
+        <ul v-if="result.soft_return.changes?.length">
+          <li v-for="change in result.soft_return.changes" :key="change.item_id">
+            <strong>{{ change.display_name ?? change.exercise_iri }}</strong>: {{ prescriptionText(change.before) }} → {{ prescriptionText(change.after) }}
+          </li>
+        </ul>
+      </section>
       <section v-if="result.mode === 'adjust_load' && result.load_adjustment" class="form-panel diagnostics" aria-label="Основание пересмотра нагрузки">
         <h2>Основание пересмотра</h2>
         <h3 v-if="result.status === 'no_options'">Нет допустимого изменения нагрузки</h3>
@@ -293,7 +387,9 @@ watch(() => route.fullPath, () => {
       <button type="button" :disabled="pending" @click="confirmSelection">{{ result?.mode === 'adjust_load' ? 'Подтвердить изменение нагрузки' : 'Подтвердить план' }}</button>
     </p>
     <p v-if="route.params.requestId && !result?.confirmation">
-      <RouterLink :to="result?.mode === 'adjust_load' ? '/app/workouts' : replacementUrl()">{{ result?.mode === 'adjust_load' ? 'Вернуться к журналу' : result?.review?.status === 'resolved' && result?.mode === 'replace_item' ? 'Пересчитать' : 'Новый подбор' }}</RouterLink>
+      <RouterLink :to="result?.mode === 'adjust_load' ? '/app/workouts' : replacementUrl()">
+        {{ result?.mode === 'adjust_load' ? 'Вернуться к журналу' : result?.mode === 'soft_return' ? 'Уточнить параметры и пересчитать' : result?.review?.status === 'resolved' && result?.mode === 'replace_item' ? 'Пересчитать' : 'Новый подбор' }}
+      </RouterLink>
     </p>
     <p><RouterLink to="/app/profile">Вернуться к профилю</RouterLink></p>
   </main>
@@ -304,6 +400,7 @@ watch(() => route.fullPath, () => {
 .request-eyebrow, .option-label { color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
 .request-eyebrow { margin: 0 0 .75rem; }
 .request-intro { margin: -.25rem 0 1.75rem; color: var(--text-muted); }
+.soft-return-form { max-width: 34rem; margin-bottom: 1.5rem; }
 .result-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));

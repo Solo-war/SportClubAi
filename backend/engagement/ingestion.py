@@ -25,6 +25,12 @@ from backend.engagement.models import ActivitySummary, Message, ProcessedEvent
 
 router = APIRouter(prefix="/internal/v1/events")
 DB = Annotated[Session, Depends(database)]
+SLEEPING_DAYS_THRESHOLD = int(os.environ.get("SLEEPING_DAYS_THRESHOLD") or 14)
+
+
+def _sleeping_days_threshold() -> int:
+    raw = os.environ.get("SLEEPING_DAYS_THRESHOLD")
+    return int(raw) if raw else SLEEPING_DAYS_THRESHOLD
 
 _RFC3339 = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?"
@@ -180,6 +186,9 @@ def ingest_visit_confirmed(
                 absence_period_key=new_key,
                 risk_score=None,
                 next_check_at=next_check,
+                current_status="active",
+                previous_status=None,
+                returning_since=None,
             )
             .on_conflict_do_nothing(index_elements=[ActivitySummary.client_id])
             .returning(ActivitySummary.client_id)
@@ -197,6 +206,18 @@ def ingest_visit_confirmed(
             # Late or same-timestamp visit must never roll back state or resurrect cancelled messages.
             db.commit()
             return IngestResult(status="processed", cancelled_count=0, return_prompt_created=False)
+        was_sleeping = (
+            summary.current_status == "sleeping"
+            or absence_days(previous_last_visited_at, occurred_utc) >= _sleeping_days_threshold()
+        )
+        if was_sleeping:
+            summary.previous_status = "sleeping"
+            summary.current_status = "active"
+            summary.returning_since = occurred_utc
+        else:
+            summary.previous_status = summary.current_status
+            summary.current_status = "active"
+            summary.returning_since = None
         summary.last_visit_id = event.visit_id
         summary.last_visited_at = occurred_utc
         summary.absence_period_key = new_key

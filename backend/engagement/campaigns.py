@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from datetime import datetime
+import os
 import smtplib
 from uuid import UUID, uuid4
 
@@ -20,8 +21,31 @@ from backend.engagement.models import (
 
 EARLY_SIGNAL_DAYS = 7
 EARLY_SIGNAL_RISK = 0.50
+SLEEPING_DAYS_THRESHOLD = int(os.environ.get("SLEEPING_DAYS_THRESHOLD") or 14)
 MAX_ERROR_LENGTH = 500
 VALID_CHANNELS = ("inbox", "email")
+
+
+def _sleeping_days_threshold() -> int:
+    raw = os.environ.get("SLEEPING_DAYS_THRESHOLD")
+    return int(raw) if raw else SLEEPING_DAYS_THRESHOLD
+
+
+def effective_attendance_status(
+    summary: ActivitySummary,
+    now: datetime | None = None,
+) -> tuple[str, bool]:
+    """Return (effective_current_status, is_returning) for an ActivitySummary at `now`."""
+    now_utc = utc_now(now)
+    days = absence_days(summary.last_visited_at, now_utc)
+    if days >= _sleeping_days_threshold():
+        return "sleeping", False
+    is_returning = (
+        summary.current_status == "active"
+        and summary.previous_status == "sleeping"
+        and summary.returning_since is not None
+    )
+    return summary.current_status, is_returning
 
 
 class AudienceCandidate(BaseModel):
@@ -181,9 +205,14 @@ def queue_due_campaign_messages(db: Session, *, now: datetime | None = None) -> 
 
     created_ids: list[UUID] = []
     fallback_next_check = next_midnight_utc(1, now_utc)
+    sleeping_threshold = _sleeping_days_threshold()
 
     for summary in summaries:
         days = absence_days(summary.last_visited_at, now_utc)
+        if days >= sleeping_threshold and summary.current_status == "active":
+            summary.previous_status = "active"
+            summary.current_status = "sleeping"
+            summary.returning_since = None
         pref = prefs_by_client.get(summary.client_id)
 
         for campaign in active_campaigns:
@@ -231,6 +260,10 @@ def queue_due_campaign_messages(db: Session, *, now: datetime | None = None) -> 
             )
             if threshold_at > now_utc
         ]
+        if summary.current_status == "active":
+            sleeping_at = next_midnight_utc(sleeping_threshold, summary.last_visited_at)
+            if sleeping_at > now_utc:
+                upcoming_thresholds.append(sleeping_at)
         summary.next_check_at = min(upcoming_thresholds) if upcoming_thresholds else fallback_next_check
 
     db.commit()

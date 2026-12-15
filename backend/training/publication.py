@@ -12,7 +12,8 @@ from backend.training.models import (
     OperationKey, Plan, PlanExecutionCheck, PlanItem, PlanOption, PlanSessionRow, PlanVersion,
 )
 from backend.training.plan_requests import Actor, DB, fingerprint, owned_request
-from backend.training.validation import load_validation_inputs, validate_with_review
+from backend.training.soft_return import confirm_soft_return_basis
+from backend.training.validation import load_validation_inputs, require_current_context, validate_with_review
 
 router = APIRouter(prefix="/api/v1/plans/requests")
 
@@ -118,6 +119,9 @@ def check_publication_base(db, actor, request):
             request.load_adjustment_snapshot["policy_version"],
         )
         return
+    if request.mode == "soft_return":
+        confirm_soft_return_basis(db, actor, request.base_plan_version_id)
+        return
     current = db.scalar(select(Plan.current_version_id).where(Plan.client_id == actor))
     if current != request.base_plan_version_id or current is None:
         raise ApiError(409, "STALE_OPTIONS", "Текущая версия плана изменилась")
@@ -144,6 +148,7 @@ def confirm_plan(
 
     check_publication_base(db, actor, request)
     adjusting_load = request.mode == "adjust_load"
+    soft_returning = request.mode == "soft_return"
     versions = request.input_versions.copy()
     sessions = [PlanSession.model_validate(item) for item in option.snapshot]
     db.rollback()
@@ -154,6 +159,8 @@ def confirm_plan(
             raise ApiError(409, "STALE_OPTIONS", "Условия подбора изменились. Пересчитайте варианты")
         if adjusting_load:
             check_adjustment_inputs(inputs)
+        elif soft_returning:
+            require_current_context(inputs)
     except ApiError as error:
         if error.payload["error"]["code"] == "PROFILE_INCOMPLETE":
             validation_error = ApiError(409, "STALE_OPTIONS", "Анкета изменилась. Пересчитайте варианты")

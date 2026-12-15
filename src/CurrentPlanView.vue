@@ -94,10 +94,18 @@ onBeforeUnmount(() => { operation += 1 })
             {{ validationReasons[code] ?? code }}
           </li>
         </ul>
-        <div v-if="!plan.execution_allowed" class="plan-actions">
-          <RouterLink v-if="['PROFILE_INCOMPLETE', 'PLAN_PAUSED'].includes(plan.blocked_reason)" to="/app/questionnaire">Уточнить анкету</RouterLink>
-          <button v-else-if="plan.blocked_reason === 'CHECK_UNAVAILABLE'" type="button" :disabled="pending" @click="load">Повторить загрузку</button>
-          <button v-else type="button" :disabled="pending" @click="revalidate">Проверить план</button>
+        <div v-if="!plan.execution_allowed || plan.version_status === 'active'" class="plan-actions">
+          <template v-if="!plan.execution_allowed">
+            <RouterLink v-if="['PROFILE_INCOMPLETE', 'PLAN_PAUSED'].includes(plan.blocked_reason)" to="/app/questionnaire">Уточнить анкету</RouterLink>
+            <button v-else-if="plan.blocked_reason === 'CHECK_UNAVAILABLE'" type="button" :disabled="pending" @click="load">Повторить загрузку</button>
+            <button v-else type="button" :disabled="pending" @click="revalidate">Проверить план</button>
+          </template>
+          <RouterLink
+            v-if="plan.version_status === 'active'"
+            :to="{ path: '/app/plans/new', query: { mode: 'soft_return', base_plan_version_id: plan.plan_version_id } }"
+          >
+            Щадящий возврат после перерыва
+          </RouterLink>
         </div>
       </div>
       <section class="schedule" aria-labelledby="schedule-title">

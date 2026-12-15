@@ -12,6 +12,7 @@ from sqlalchemy import (
     JSON,
     String,
     Text,
+    UniqueConstraint,
     false,
     func,
     text,
@@ -37,7 +38,14 @@ class ProcessedEvent(Base):
 
 class ActivitySummary(Base):
     __tablename__ = "activity_summaries"
-    __table_args__ = (Index("ix_activity_summaries_next_check", "next_check_at"),)
+    __table_args__ = (
+        Index("ix_activity_summaries_next_check", "next_check_at"),
+        CheckConstraint("current_status IN ('active', 'sleeping')", name="ck_activity_summaries_current_status"),
+        CheckConstraint(
+            "previous_status IS NULL OR previous_status IN ('active', 'sleeping')",
+            name="ck_activity_summaries_previous_status",
+        ),
+    )
 
     client_id: Mapped[UUID] = mapped_column(primary_key=True)
     last_visit_id: Mapped[UUID]
@@ -45,6 +53,12 @@ class ActivitySummary(Base):
     absence_period_key: Mapped[str] = mapped_column(Text)
     risk_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     next_check_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    current_status: Mapped[str] = mapped_column(String(20), default="active", server_default="active")
+    previous_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    returning_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    risk_source: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    risk_model_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    risk_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class DeliveryPreference(Base):
@@ -154,6 +168,53 @@ class DeliveryAttempt(Base):
     status: Mapped[str] = mapped_column(String(20))
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     attempted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
+    )
+
+
+class RiskUpdate(Base):
+    __tablename__ = "risk_updates"
+    __table_args__ = (
+        UniqueConstraint("client_id", "evidence_key", name="uq_risk_updates_client_evidence"),
+        CheckConstraint("operation IN ('set_prior', 'bayesian_update')", name="ck_risk_updates_operation"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    client_id: Mapped[UUID] = mapped_column(index=True)
+    staff_id: Mapped[UUID]
+    operation: Mapped[str] = mapped_column(String(32))
+    evidence_key: Mapped[str] = mapped_column(String(160))
+    prior_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    posterior_score: Mapped[float] = mapped_column(Float)
+    p_e_given_h: Mapped[float | None] = mapped_column(Float, nullable=True)
+    p_e_given_not_h: Mapped[float | None] = mapped_column(Float, nullable=True)
+    evidence_source: Mapped[str] = mapped_column(String(160))
+    model_version: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
+    )
+
+
+class RetentionDecision(Base):
+    __tablename__ = "retention_decisions"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    client_id: Mapped[UUID] = mapped_column(index=True)
+    staff_id: Mapped[UUID]
+    weight_profile: Mapped[str] = mapped_column(String(40))
+    weights: Mapped[dict[str, float]] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    available_channels: Mapped[list[str]] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    candidates_snapshot: Mapped[list[dict]] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    pareto_ids: Mapped[list[str]] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    ranked_results: Mapped[list[dict]] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    recommended_strategy: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    close_call: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    model_version: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         server_default=func.now(),
