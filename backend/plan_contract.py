@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Level = Literal["beginner", "intermediate", "experienced"]
 ResultStatus = Literal["options_ready", "no_options", "review_required"]
-PlanMode = Literal["new_plan", "replace_item", "adjust_load"]
+PlanMode = Literal["new_plan", "replace_item", "adjust_load", "soft_return"]
 SYNTHETIC_CATALOG_SOURCE = "synthetic"
 ReviewOutcome = Literal["candidate_evidence_confirmed", "changes_required"]
 Positive = Annotated[int, Field(gt=0)]
@@ -206,6 +206,8 @@ class GenerateRequest(BaseModel):
     base_plan_version_id: UUID | None = None
     item_id: UUID | None = None
     workout_id: UUID | None = None
+    break_days: int | None = Field(default=None, ge=1, le=365)
+    rpe: int | None = Field(default=None, ge=1, le=10)
 
 
 class RevalidateRequest(BaseModel):
@@ -269,6 +271,19 @@ class LoadAdjustmentDetails(BaseModel):
     changes: list[LoadChange]
 
 
+class SoftReturnDetails(BaseModel):
+    model_version: str
+    base_version_no: Positive
+    break_days: int | None = None
+    break_days_source: Literal["explicit", "confirmed_visits"] | None = None
+    rpe: int | None = None
+    rpe_source: Literal["explicit", "latest_workout", "default_neutral"] | None = None
+    k_load: float | None = None
+    activated_rules: list[dict] = Field(default_factory=list)
+    reason_codes: list[str]
+    changes: list[LoadChange]
+
+
 class RevalidationResult(PublicationResult):
     status: Literal["checked"] = "checked"
     result: Literal["passed", "conflict", "not_eligible"]
@@ -289,18 +304,36 @@ class PlanRequestResult(BaseModel):
     input_versions: InputVersions
     confirmation: RequestConfirmation | None = None
     load_adjustment: LoadAdjustmentDetails | None = Field(default=None, exclude_if=lambda details: details is None)
+    soft_return: SoftReturnDetails | None = Field(default=None, exclude_if=lambda details: details is None)
 
     @model_validator(mode="after")
     def check_outcome(self):
         if self.mode == "adjust_load":
-            if self.load_adjustment is None or self.review is not None or self.status == "review_required":
+            if (
+                self.load_adjustment is None
+                or self.soft_return is not None
+                or self.review is not None
+                or self.status == "review_required"
+            ):
                 raise ValueError("Load adjustment requires its own explanation")
             ready = self.status == "options_ready"
             if ready != bool(self.load_adjustment.changes) or len(self.options) != int(ready):
                 raise ValueError("Load adjustment requires a single changed option when ready")
             return self
-        if self.load_adjustment is not None or self.status == "needs_info":
-            raise ValueError("Load adjustment outcome requires adjust_load mode")
+        if self.mode == "soft_return":
+            if (
+                self.soft_return is None
+                or self.load_adjustment is not None
+                or self.review is not None
+                or self.status == "review_required"
+            ):
+                raise ValueError("Soft return requires its own explanation")
+            ready = self.status == "options_ready"
+            if ready != bool(self.soft_return.changes) or len(self.options) != int(ready):
+                raise ValueError("Soft return requires a single changed option when ready")
+            return self
+        if self.load_adjustment is not None or self.soft_return is not None or self.status == "needs_info":
+            raise ValueError("Adjustment outcome requires adjust_load or soft_return mode")
         if self.status == "options_ready":
             if not self.options or self.review is not None:
                 raise ValueError("Ready result requires options and no review")

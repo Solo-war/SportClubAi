@@ -1,8 +1,8 @@
 # SportClubAI
 
-Учебный прототип ИИ-тренера спортивного клуба. Клиент заполняет анкету, получает и подтверждает план, записывает тренировку и может запросить замену упражнения. Сотрудник рассматривает запросы и подтверждает посещения.
+Учебный прототип ИИ-тренера спортивного клуба. Клиент заполняет анкету, получает и подтверждает план, записывает тренировку, может запросить замену упражнения, управляет настройками доставки и читает входящие сообщения. Сотрудник рассматривает запросы, подтверждает посещения, настраивает кампании вовлечённости и просматривает историю отправок.
 
-Проект использует Vue 3, FastAPI, PostgreSQL, Nginx и Docker Compose. Рабочая ветка проекта — `feature/ontology-core`.
+Проект использует Vue 3, FastAPI, PostgreSQL, Redis, Celery, Mailpit, Nginx и Docker Compose. Рабочая ветка проекта — `feature/ontology-core`.
 
 ## Требования
 
@@ -26,15 +26,16 @@
    cp -n .env.example .env
    ```
 
-   Откройте `.env` и заполните `POSTGRES_PASSWORD`, `TRAINING_DB_PASSWORD` и `SERVICE_KEY`. Для новой локальной базы можно получить три значения командами ниже и по порядку вставить их в файл.
+   Откройте `.env` и заполните `POSTGRES_PASSWORD`, `TRAINING_DB_PASSWORD`, `ENGAGEMENT_DB_PASSWORD` и `SERVICE_KEY`. Для новой локальной базы можно получить четыре значения командами ниже и по порядку вставить их в файл.
 
    ```sh
+   openssl rand -hex 20
    openssl rand -hex 20
    openssl rand -hex 20
    openssl rand -hex 32
    ```
 
-   В примере уже включён учебный каталог `PLAN_CATALOG_SOURCE=synthetic`. Для демонстрации пересмотра нагрузки укажите `LOAD_ADJUSTMENT_POLICY=demo`. Вариант по умолчанию оставляет эту функцию выключенной.
+   В примере уже включён учебный каталог `PLAN_CATALOG_SOURCE=synthetic`. Для демонстрации пересмотра нагрузки укажите `LOAD_ADJUSTMENT_POLICY=demo`. Вариант по умолчанию оставляет эту функцию выключенной. Для сервиса вовлечённости в `.env.example` также заданы `MAILPIT_PORT=8025`, `CLUB_TIMEZONE=Asia/Novosibirsk`, `ENGAGEMENT_BEAT_INTERVAL_SECONDS=60` и `ENGAGEMENT_RELAY_INTERVAL_SECONDS=2`.
 
 3. Соберите и запустите сервисы.
 
@@ -50,7 +51,7 @@
    docker compose exec -T -e DEMO_USERNAME -e DEMO_PASSWORD clients python -m backend.clients.seed
    ```
 
-5. Откройте [http://127.0.0.1:5186/app/login](http://127.0.0.1:5186/app/login). В `.env.example` указаны логин `demo` и пароль `demo123`.
+5. Откройте [http://127.0.0.1:5186/app/login](http://127.0.0.1:5186/app/login). В `.env.example` указаны логин `demo` и пароль `demo123`. Локальный интерфейс Mailpit для просмотра писем доступен по адресу [http://127.0.0.1:8025](http://127.0.0.1:8025).
 
 Seed создаёт отсутствующего пользователя. Если пользователь уже существует, его пароль сохраняется. Данные PostgreSQL находятся в именованном томе Compose и сохраняются после обычной остановки.
 
@@ -60,9 +61,17 @@ Seed создаёт отсутствующего пользователя. Ес�
 2. На экране профиля выберите подбор плана. Выберите вариант и подтвердите его. Действующий план доступен в «Мой план».
 3. В журнале тренировок укажите фактически выполненные упражнения, дату, RPE и усталость. Запись сохраняется со ссылкой на использованную версию плана.
 4. Если условия изменились, откройте текущий план и выполните повторную проверку. Для позиции можно запросить замену. При недостатке данных запрос поступает в очередь сотрудника.
-5. Если включена учебная политика, используйте в журнале кнопку «Пересмотреть нагрузку». Для актуальной записи с RPE от 8 или высокой усталостью приложение покажет учебное предложение, которое клиент подтверждает отдельно.
+5. Если включена учебная политика (`LOAD_ADJUSTMENT_POLICY=demo`), используйте в журнале кнопку «Пересмотреть нагрузку». Для актуальной записи с RPE от 8 или высокой усталостью приложение покажет учебное предложение, которое клиент подтверждает отдельно.
+6. Для активного плана по умолчанию (без флага `LOAD_ADJUSTMENT_POLICY=demo` и для обоих источников каталога) доступен «Щадящий возврат после перерыва» на `/app/plans/current` → `/app/plans/new?mode=soft_return&base_plan_version_id=...` (режим `mode="soft_return"`, нечёткая модель Мамдани `mamdani_v1_rule_based`). Сервер определяет длительность перерыва по подтверждённым визитам (или запрашивает её при `needs_info` / `BREAK_DAYS_REQUIRED`), берёт недавний RPE (либо нейтральное значение `5`), масштабирует только повторения или длительность (подходы сохраняются) и проводит полную проверку ограничений и времени перед подтверждением новой версии.
+7. В разделе «Сообщения» (`/app/messages`) клиент читает входящие напоминания, отмечает их прочитанными, переходит к текущему плану по кнопке действия (`Пересмотреть план`) и настраивает доставку (кабинет и email).
 
-Вход сотрудника использует отдельную учётную запись и назначение клиента. Разделы доступны по `/staff/training/reviews` и `/staff/training/visits`. В интерфейсе посещений сотрудник указывает UUID назначенного клиента. При подтверждении посещения сервер сохраняет факт и событие `visit.confirmed`.
+Вход сотрудника использует отдельную учётную запись и назначение клиента. Разделы доступны по `/staff/training/reviews`, `/staff/training/visits`, `/staff/engagement/campaigns` и `/staff/engagement/deliveries`. В интерфейсе посещений сотрудник указывает UUID назначенного клиента. При подтверждении посещения сервер сохраняет факт и событие `visit.confirmed`, а фоновый outbox-релей в `Training` доставляет его в `Engagement`. В кампаниях вовлечённости (`/staff/engagement/campaigns`) сотрудник:
+- настраивает порог отсутствия (например, 14 дней), каналы (`inbox`, `email`), тексты уведомлений и просматривает аудиторию с отдельным признаком раннего OWL-сигнала (7+ дней и риск >= 0,50, не запускающего отправку до порога кампании);
+- просматривает сводку назначенных клиентов через `GET /api/v1/staff/engagement/clients` (включая клиентов со статусом `no_visits_yet`, а также `active`, `sleeping` и `is_returning`, `risk_score`, `early_signal` и активные каналы);
+- задаёт исходный риск (`set_prior`) и выполняет байесовское обновление риска (`bayesian_update` — `return_visit_confirmed`, `contraindication_complaint`, `custom`) через `POST /api/v1/staff/engagement/clients/{client_id}/risk` с защитой от повторного учёта одного сигнала (`409 DUPLICATE_RISK_SIGNAL`) и без изменения статуса посещаемости;
+- запускает СППР подбора стратегии удержания (`POST /api/v1/staff/engagement/clients/{client_id}/recommend-strategy`) с профилями весов `balanced`, `retention_priority` и `custom` (фильтрация по доступным каналам → отсев доминируемых по Парето → взвешенная сумма → проверка чувствительности и предупреждение `close_call`), просматривает историю снимков решений (`GET /api/v1/staff/engagement/clients/{client_id}/decisions`) и подставляет предложенный черновик в форму создания кампании.
+
+Автоматический запуск кампаний выполняют `celery-beat`, `celery-worker` и `redis`, а исходящие письма попадают в Mailpit ([http://127.0.0.1:8025](http://127.0.0.1:8025)).
 
 Для локального демонстрационного стенда сотрудника и его назначение можно создать командой ниже после создания клиента `demo`. Она создаёт нового сотрудника `coach` с паролем из `DEMO_PASSWORD` и назначает ему клиента `demo`. В существующий аккаунт или назначения команда изменений не вносит.
 
@@ -114,7 +123,7 @@ docker compose up -d --build --wait
 docker compose up -d --no-deps --force-recreate gateway
 ```
 
-Сохраняйте имя Compose-проекта, файл `.env` и том PostgreSQL. Пароли существующей базы должны совпадать с первоначальными. Команды, удаляющие тома, стирают локальные данные. Миграции выполняются при запуске сервисов. Training `0007` сохраняет прежнюю историю, а возврат к `0006` блокируется при наличии сохранённых расчётов пересмотра нагрузки.
+Сохраняйте имя Compose-проекта, файл `.env` и том PostgreSQL. Пароли существующей базы должны совпадать с первоначальными. Команды, удаляющие тома, стирают локальные данные. Миграции выполняются при запуске сервисов: Training `0007` сохраняет прежнюю историю (возврат к `0006` блокируется при наличии сохранённых расчётов пересмотра нагрузки), `0008` добавляет состояние доставки `outbox_events`, `0009` добавляет `soft_return_snapshot` и ограничения режима `soft_return` в `plan_requests` (возврат к `0008` блокируется при наличии запросов `soft_return`), а Engagement применяет миграции `0001` и `0002` (статусы и метаданные риска в `activity_summaries`, таблицы `risk_updates` и `retention_decisions`) в базе `engagement_db`.
 
 Если требуется пересобрать только Vue:
 
@@ -144,7 +153,7 @@ export DEMO_PASSWORD="$(sed -n 's/^DEMO_PASSWORD=//p' .env | tr -d '\r')"
 docker compose -p "$TEST_COMPOSE_PROJECT" up -d --build --wait
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install './backend[test,catalog]'
+python -m pip install './backend[test,catalog,engagement]'
 python -m pytest backend/tests -q -rs
 npm ci
 npx playwright install chromium
@@ -154,6 +163,24 @@ docker compose -p "$TEST_COMPOSE_PROJECT" down
 ```
 
 Для специального сквозного теста пересмотра нагрузки используйте отдельное имя проекта `sportclubai-load-test`, порт `5193`, `PLAN_CATALOG_SOURCE=synthetic` и `LOAD_ADJUSTMENT_POLICY=demo`, затем запустите `npx playwright test tests/browser/load-adjustment-live.spec.js --workers=1`. Для теста журнала и посещений предусмотрен проект `sportclubai-workout-test` и файл `tests/browser/workout-visits-live.spec.js`.
+
+Для сквозной проверки сервиса вовлечённости (`A09`–`A11`), интеллектуального удержания, СППР и `soft_return` (срез 3.5), outbox-релея, Celery Beat/Worker, Redis и Mailpit используйте отдельный проект `sportclubai-engagement-test`, порт `5194` и порт Mailpit `8026` (без переменной `MAILPIT_ORIGIN` модульные проверки `test_engagement_*.py`, `test_mamdani_and_soft_return.py` и `test_slice35_contracts.py` работают автономно, а `test_engagement_live.py`, `test_retention_intelligence_live.py` и `engagement-live.spec.js` пропускаются; браузерные тесты с моками для СППР и щадящего возврата — `tests/browser/retention-dss.spec.js` и `tests/browser/soft-return.spec.js`):
+
+```sh
+export TEST_COMPOSE_PROJECT=sportclubai-engagement-test
+export WEB_PORT=5194
+export TEST_ORIGIN=http://127.0.0.1:5194
+export PUBLIC_ORIGIN="$TEST_ORIGIN"
+export MAILPIT_PORT=8026
+export MAILPIT_ORIGIN=http://127.0.0.1:8026
+export PLAN_CATALOG_SOURCE=synthetic
+export DEMO_PASSWORD="$(sed -n 's/^DEMO_PASSWORD=//p' .env | tr -d '\r')"
+docker compose -p "$TEST_COMPOSE_PROJECT" up -d --build --wait
+python -m pytest backend/tests/test_engagement_live.py backend/tests/test_retention_intelligence_live.py -v -rs
+npx playwright test tests/browser/engagement-live.spec.js --workers=1
+npm run build
+docker compose -p "$TEST_COMPOSE_PROJECT" down -v
+```
 
 Полный вывод OWL через Pellet проверяется отдельно в образе с JRE:
 

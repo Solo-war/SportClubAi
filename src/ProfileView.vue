@@ -78,10 +78,11 @@ onMounted(load)
       <nav class="profile-actions" aria-label="Действия с профилем">
         <RouterLink v-if="state.status === 'completed' && !currentPlan" class="profile-primary" to="/app/plans/new">Подобрать план</RouterLink>
         <RouterLink v-if="currentPlan" class="profile-primary" to="/app/plans/current">Мой план</RouterLink>
+        <RouterLink to="/app/messages">Сообщения</RouterLink>
         <RouterLink to="/app/questionnaire">Редактировать анкету</RouterLink>
       </nav>
     </template>
-    <p v-else-if="state"><RouterLink to="/app/questionnaire">Заполнить анкету</RouterLink></p>
+    <p v-else-if="state"><RouterLink to="/app/questionnaire">Заполнить анкету</RouterLink> · <RouterLink to="/app/messages">Сообщения</RouterLink></p>
   </main>
 </template>
 

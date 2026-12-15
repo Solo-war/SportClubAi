@@ -9,6 +9,9 @@ import PlanOptions from './PlanOptions.vue'
 import StaffReviewsView from './StaffReviewsView.vue'
 import WorkoutJournalView from './WorkoutJournalView.vue'
 import StaffVisitsView from './StaffVisitsView.vue'
+import MessagesView from './MessagesView.vue'
+import StaffCampaignsView from './StaffCampaignsView.vue'
+import StaffDeliveriesView from './StaffDeliveriesView.vue'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -20,10 +23,13 @@ export const router = createRouter({
     { path: '/app/profile', component: ProfileView },
     { path: '/app/plans/current', component: CurrentPlanView },
     { path: '/app/workouts', component: WorkoutJournalView },
+    { path: '/app/messages', component: MessagesView },
     { path: '/app/plans/new', component: PlanRequestView },
     { path: '/app/plans/requests/:requestId', component: PlanRequestView },
     { path: '/staff/training/reviews', component: StaffReviewsView },
     { path: '/staff/training/visits', component: StaffVisitsView },
+    { path: '/staff/engagement/campaigns', component: StaffCampaignsView },
+    { path: '/staff/engagement/deliveries', component: StaffDeliveriesView },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

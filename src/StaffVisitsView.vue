@@ -110,6 +110,7 @@ visitedAt.value = localNow()
       </section>
     </template>
     <p><RouterLink to="/staff/training/reviews">К проверке планов</RouterLink></p>
+    <p><RouterLink to="/staff/engagement/campaigns">Кампании</RouterLink> · <RouterLink to="/staff/engagement/deliveries">История отправок</RouterLink></p>
   </main>
 </template>
 
