@@ -11,7 +11,7 @@ import httpx
 from pydantic import AwareDatetime, BaseModel, Field
 
 from backend.common import internal_headers
-from backend.ml.contracts import DATA_SOURCE, HistoryFeatures
+from backend.ml.contracts import DATA_SOURCE, HISTORY_FEATURE_NAMES, HistoryFeatures
 from backend.ml.inference import Model, load_model, predict_cluster, predict_risk
 
 logger = logging.getLogger(__name__)
@@ -47,6 +47,8 @@ def _load(directory: Path, kind: str) -> Model | None:
     try:
         model = load_model(directory / f"{kind}.json", kind)
     except RecursionError:
+        model = None
+    if model is not None and model["feature_names"] != list(HISTORY_FEATURE_NAMES):
         model = None
     if model is None:
         logger.warning("model_unavailable kind=%s version=unknown", kind)

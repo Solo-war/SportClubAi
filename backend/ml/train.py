@@ -13,9 +13,10 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
 from backend.ml.evaluate import metrics_for
+from backend.ml.contracts import HISTORY_FEATURE_NAMES
 from backend.ml.synthetic import make_dataset
 
-HISTORY_FEATURES = ["visits_30d", "days_since_visit", "workouts_30d", "mean_rpe_30d", "high_fatigue_fraction_30d", "mean_rpe_30d_missing", "high_fatigue_fraction_30d_missing"]
+HISTORY_FEATURES = list(HISTORY_FEATURE_NAMES)
 REPLACEMENT_FEATURES = ["duration_distance", "level_distance", "candidate_minutes", "max_minutes"]
 
 

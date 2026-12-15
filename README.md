@@ -1,5 +1,33 @@
 # SportClubAI
 
+## Учебные модели машинного обучения
+
+В демонстрации модели обучаются исключительно на синтетических данных. K-Means показывает сотруднику поведенческую группу, логистическая регрессия — оценку риска отсутствия посещения в течение 30 дней, а третья модель сортирует допущенные варианты замены. Это учебные показатели, их качество для настоящих клиентов не проверено. Проверки противопоказаний и остальные обязательные ограничения действуют до и после ранжирования. OWL-каталог и синтетический режим — разные источники; `PLAN_CATALOG_SOURCE=synthetic` не означает использование OWL в рантайме каталога.
+
+После первоначальной настройки `.env` и запуска Compose обучите модели и загрузите их в сервисы:
+
+```sh
+docker compose --profile ml-tools run --rm -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 ml-trainer python -m backend.ml.train --output /ml-models --seed 42
+docker compose restart training engagement
+```
+
+Файлы находятся в именованном томе `ml_models`. Если модель недоступна, замены сортируются прежним способом, группа показывается как недоступная, а риск — по последнему сохранённому значению с источником либо как недоступный. Для обновления моделей повторите команду обучения и перезапустите сервисы. Загружайте только самостоятельно созданные доверенные артефакты.
+
+Чтобы добавить 100 учебных клиентов, сначала создайте сотрудника `coach` по инструкции ниже и убедитесь, что активные кампании остановлены. Используйте отдельный именованный том для манифеста: он нужен для безопасного повторения после прерывания. Пароль задайте самостоятельно в переменной окружения. Сценарий добавляет учебные данные по владельцам баз, не удаляет существующие аккаунты и не включает учебным клиентам каналы сообщений.
+
+```sh
+export ML_DEMO_PASSWORD='demo123'
+docker volume create sportclubai-ml-seed
+docker compose run --rm --no-deps -v sportclubai-ml-seed:/seed -e ML_DEMO_SEED=1 engagement python -m backend.demo.seed_ml_clients --manifest /seed/demo.json --count 100 --seed 20261215
+docker compose run --rm --no-deps -v sportclubai-ml-seed:/seed -e ML_DEMO_SEED=1 -e ML_DEMO_PASSWORD clients python -m backend.clients.seed_ml_clients --manifest /seed/demo.json
+docker compose run --rm --no-deps -v sportclubai-ml-seed:/seed -e ML_DEMO_SEED=1 training python -m backend.training.seed_ml_clients --manifest /seed/demo.json
+docker compose run --rm --no-deps -v sportclubai-ml-seed:/seed -e ML_DEMO_SEED=1 engagement python -m backend.engagement.seed_ml_clients --manifest /seed/demo.json
+docker compose run --rm --no-deps -v sportclubai-ml-seed:/seed -e ML_DEMO_SEED=1 training python -m backend.training.seed_ml_clients --manifest /seed/demo.json --ack
+unset ML_DEMO_PASSWORD
+```
+
+При прерывании повторите все пять команд с тем же томом и паролем. На момент этой версии анкета поддерживает одну цель, `lower_body_strength`; учебные клиенты различаются по опыту, расписанию, длительности, ограничениям и истории. Часть учебных планов приостановлена, если сведения об ограничениях недостаточны. Вход сотрудника и его раздел кампаний описаны ниже.
+
 Учебный прототип ИИ-тренера спортивного клуба. Клиент заполняет анкету, получает и подтверждает план, записывает тренировку, может запросить замену упражнения, управляет настройками доставки и читает входящие сообщения. Сотрудник рассматривает запросы, подтверждает посещения, настраивает кампании вовлечённости и просматривает историю отправок.
 
 Проект использует Vue 3, FastAPI, PostgreSQL, Redis, Celery, Mailpit, Nginx и Docker Compose. Рабочая ветка проекта — `feature/ontology-core`.

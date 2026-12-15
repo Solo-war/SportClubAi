@@ -8,6 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.clock import calendar_days, club_tz
 
 DATA_SOURCE = "synthetic_v1"
+HISTORY_FEATURE_NAMES = (
+    "visits_30d", "days_since_visit", "workouts_30d", "mean_rpe_30d", "high_fatigue_fraction_30d",
+    "mean_rpe_30d_missing", "high_fatigue_fraction_30d_missing",
+)
 
 
 class HistoryFeatures(BaseModel):

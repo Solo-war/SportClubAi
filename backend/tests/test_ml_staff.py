@@ -18,6 +18,17 @@ FEATURES = {
 }
 
 
+def test_incompatible_model_feature_schema_is_not_served(models):
+    from backend.engagement.ml_predictions import _load
+
+    path = models / 'risk.json'
+    data = json.loads(path.read_text())
+    data.update(feature_names=['workouts_30d'], coef=[1], mean=[0], impute=[0], scale=[1])
+    path.write_text(json.dumps(data))
+    _load.cache_clear()
+    assert _load(models, 'risk') is None
+
+
 @pytest.fixture
 def models(monkeypatch, tmp_path):
     monkeypatch.setenv("TRAINING_URL", "http://training.internal")
