@@ -1,6 +1,7 @@
 """Inference on locally generated, data-only model artifacts."""
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,8 @@ def load_model(path: Path, expected_kind: str) -> Model | None:
         if any(s <= 0 for s in data["scale"]):
             return None
         if not all(isinstance(data.get(key), str) and data[key] for key in ("model_version", "trained_at")):
+            return None
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", data["model_version"]):
             return None
         if data.get("data_source") != "synthetic_v1":
             return None

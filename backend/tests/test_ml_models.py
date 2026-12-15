@@ -43,7 +43,7 @@ def test_missing_or_invalid_artifact_returns_none(tmp_path, bad):
 def test_model_rejects_non_finite_zero_scale_and_wrong_kind(tmp_path):
     path = tmp_path / 'model.json'
     payload = artifact('risk')
-    for update in ({'scale': [0]}, {'coef': [float('nan')]}, {'kind': 'behavior'}, {'mean': []}):
+    for update in ({'scale': [0]}, {'coef': [float('nan')]}, {'kind': 'behavior'}, {'mean': []}, {'model_version': 'bad\nforged-log'}):
         path.write_text(json.dumps({**payload, **update}))
         assert load_model(path, 'risk') is None
 
