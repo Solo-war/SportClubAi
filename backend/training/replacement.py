@@ -8,7 +8,8 @@ from backend.plan_contract import (
     Calculation, CatalogEvaluation, Diagnostic, Explanation, PlanContext, PlanOption, PlanPosition,
     PlanSession, PlanTemplate, Slot, TemplateCatalog,
 )
-from backend.training.calculation import LEVELS, REASON_RANK, matching_templates, position_diagnostic, rank
+from backend.training.calculation import LEVELS, REASON_RANK, matching_templates, position_diagnostic
+from backend.training.ml_replacement import load_replacement_model, rank_replacements
 from backend.training.models import Plan, PlanItem, PlanSessionRow, PlanVersion
 from backend.training.validation import validate_saved_plan
 
@@ -143,6 +144,7 @@ def calculate_replacement(
         level = template.template_level if template else context.profile.training_level
         options.append(PlanOption(
             template_key=template.template_key if template else "replacement", template_level=level, sessions=sessions,
+            replacement_candidate_minutes=sessions[session_index].positions[position_index].estimated_position_minutes,
             explanation=Explanation(
                 preferred_session_minutes=preferred,
                 total_preference_distance=None if preferred is None else sum(
@@ -156,7 +158,10 @@ def calculate_replacement(
         no_template = Diagnostic(exercise_iri=None, status="excluded", code="NO_TEMPLATE_FOR_GOAL")
         diagnostics[no_template.model_dump_json()] = no_template
         exclusion_reasons.add(no_template.code)
-    ordered = sorted(options, key=rank)[:3]
+    ordered, ranking_source = rank_replacements(options, context, load_replacement_model() if options else None)
+    ordered = ordered[:3]
+    for option in ordered:
+        option.explanation.ranking_source = ranking_source
     return Calculation(
         status="options_ready" if ordered else "review_required" if pending_reasons else "no_options",
         options=ordered,

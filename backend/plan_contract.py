@@ -138,6 +138,7 @@ class Explanation(BaseModel):
     preferred_session_minutes: Positive | None
     total_preference_distance: NonNegative | None
     template_level_distance: NonNegative
+    ranking_source: Literal["ml", "fallback"] | None = Field(default=None, exclude_if=lambda source: source is None)
 
 
 class PlanOption(BaseModel):
@@ -145,6 +146,7 @@ class PlanOption(BaseModel):
     template_level: Level
     sessions: list[PlanSession] = Field(min_length=1)
     explanation: Explanation
+    replacement_candidate_minutes: Positive | None = Field(default=None, exclude=True)
 
 
 class SavedOption(PlanOption):

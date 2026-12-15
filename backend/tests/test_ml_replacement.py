@@ -1,0 +1,239 @@
+import json
+from copy import deepcopy
+from uuid import uuid4
+
+import pytest
+
+from backend.plan_contract import (
+    Candidate, CatalogEvaluation, Evidence, PlanAnswers, PlanContext, PlanPosition,
+    PlanSession, RepeatedPrescription, TrainingProfile,
+)
+from backend.tests.publication_helpers import replace_catalog
+from backend.tests.test_plan_requests import PATH, complete, compose, generate
+from backend.training.replacement import calculate_replacement
+
+GOAL = "lower_body_strength"
+LIMITATION = "urn:test:knee-injury"
+LEGACY_ORDER = ["near", "slightly-long", "slightly-short"]
+FEATURES = ["duration_distance", "level_distance", "candidate_minutes", "max_minutes"]
+
+
+def model_artifact(*, coef=None):
+    return {
+        "schema_version": 1,
+        "kind": "replacement",
+        "model_version": "test-replacement-v1",
+        "data_source": "synthetic_v1",
+        "trained_at": "2026-12-15T00:00:00Z",
+        "feature_names": FEATURES,
+        "impute": [0, 0, 0, 0],
+        "mean": [0, 0, 0, 0],
+        "scale": [1, 1, 1, 1],
+        "coef": coef if coef is not None else [0, 0, 0.1, 0],
+        "intercept": 0,
+    }
+
+
+@pytest.fixture
+def replacement_case(monkeypatch, tmp_path):
+    monkeypatch.setenv("ML_MODEL_DIR", str(tmp_path))
+    context = PlanContext(
+        client_id=uuid4(), readiness="ready", context_version=uuid4(), revision_id=uuid4(),
+        profile_version=uuid4(), profile=TrainingProfile(training_level="beginner"),
+        answers=PlanAnswers(
+            goal_code=GOAL, sessions_per_week=2, available_weekdays=[2, 5],
+            max_session_minutes=44, preferred_session_minutes=30, available_equipment_ids=[],
+            limitations_status="declared", limitation_iris=[LIMITATION],
+        ),
+    )
+    evidence = Evidence(
+        state="confirmed_for_scope", context_version=context.context_version,
+        covered_limitation_iris=[LIMITATION],
+    )
+
+    def candidate(iri, minutes, **patch):
+        return Candidate(exercise_iri=iri, **({
+            "exercise_focus": GOAL, "estimated_position_minutes": minutes,
+            "required_equipment_ids": [], "known_contraindication_iris": [],
+            "is_catalog_verified": True, "evidence": evidence,
+        } | patch))
+
+    catalog = CatalogEvaluation(
+        catalog_version="test", source="synthetic", unknown_iris=[], candidates=[
+            candidate("original", 12), candidate("slightly-short", 17), candidate("near", 22),
+            candidate("slightly-long", 25), candidate("long", 30),
+            candidate("contraindicated", 36, known_contraindication_iris=[LIMITATION]),
+            candidate("requires-equipment", 35, required_equipment_ids=["rack"]),
+            candidate("incomplete", 31, required_equipment_ids=None), candidate("over-limit", 37),
+        ],
+    )
+    original = PlanPosition(
+        exercise_iri="original", slot_focus=GOAL, estimated_position_minutes=12,
+        prescription=RepeatedPrescription(kind="reps", sets=2, reps=8),
+    )
+    warmup = original.model_copy(update={"estimated_position_minutes": 5})
+    # Pick a position other than the first one in the first session.
+    warmup = warmup.model_copy(update={"exercise_iri": "warmup"})
+    catalog.candidates.append(candidate("warmup", 5))
+    sessions = [
+        PlanSession(weekday=day, estimated_total_minutes=20, overhead_minutes=3,
+                    positions=[warmup, original])
+        for day in (2, 5)
+    ]
+    return context, sessions, catalog, tmp_path / "replacement.json"
+
+
+def calculate(case):
+    context, sessions, catalog, _ = case
+    return calculate_replacement(context, sessions, 1, 1, catalog)
+
+
+def exercise_order(result):
+    return [option.sessions[1].positions[1].exercise_iri for option in result.options]
+
+
+def test_model_ranks_all_admitted_replacements_before_the_limit(replacement_case):
+    *_, path = replacement_case
+    path.write_text(json.dumps(model_artifact()))
+
+    result = calculate(replacement_case)
+
+    assert exercise_order(result) == ["long", "slightly-long", "near"]
+    assert all(option.explanation.ranking_source == "ml" for option in result.options)
+    assert {(entry.exercise_iri, entry.code) for entry in result.diagnostics} == {
+        ("contraindicated", "KNOWN_CONTRAINDICATION"),
+        ("requires-equipment", "EQUIPMENT_UNAVAILABLE"),
+        ("incomplete", "CATALOG_DATA_INCOMPLETE"),
+        (None, "SESSION_TIME_LIMIT_EXCEEDED"),
+    }
+
+
+def test_model_uses_legacy_order_for_score_ties(replacement_case):
+    *_, path = replacement_case
+    path.write_text(json.dumps(model_artifact(coef=[0, 0, 0, 0])))
+
+    result = calculate(replacement_case)
+
+    assert exercise_order(result) == LEGACY_ORDER
+    assert all(option.explanation.ranking_source == "ml" for option in result.options)
+
+
+@pytest.mark.parametrize("problem", ["missing", "corrupt", "wrong-features"])
+def test_unavailable_model_keeps_the_legacy_order(replacement_case, caplog, problem):
+    context, _, _, path = replacement_case
+    if problem == "corrupt":
+        path.write_text("{")
+    elif problem == "wrong-features":
+        path.write_text(json.dumps(model_artifact() | {"feature_names": FEATURES[::-1]}))
+
+    result = calculate(replacement_case)
+
+    assert exercise_order(result) == LEGACY_ORDER
+    assert all(option.explanation.ranking_source == "fallback" for option in result.options)
+    assert "model_unavailable" in caplog.text
+    assert str(context.client_id) not in caplog.text
+    assert str(path) not in caplog.text
+
+
+@pytest.mark.parametrize("problem", ["exception", "nan", "non-numeric"])
+def test_score_failure_discards_all_scores(replacement_case, monkeypatch, caplog, problem):
+    from backend.training import ml_replacement
+
+    *_, path = replacement_case
+    path.write_text(json.dumps(model_artifact()))
+    real_score = ml_replacement.score_replacement
+
+    def score_with_failure(model, features):
+        # This option comes after a valid scored option in candidate order.
+        if features.candidate_minutes == 22:
+            if problem == "exception":
+                raise RuntimeError("Private client data")
+            return float("nan") if problem == "nan" else "unknown"
+        return real_score(model, features)
+
+    monkeypatch.setattr(ml_replacement, "score_replacement", score_with_failure)
+    result = calculate(replacement_case)
+
+    assert exercise_order(result) == LEGACY_ORDER
+    assert all(option.explanation.ranking_source == "fallback" for option in result.options)
+    assert ("RuntimeError" if problem == "exception" else "ValueError") in caplog.text
+    assert "Private client data" not in caplog.text
+
+
+def test_model_ranking_is_saved_and_publication_rechecks_catalog(signed_in, fixtures):
+    complete(signed_in, fixtures)
+    baseline = generate(signed_in).json()
+    script = """
+import json
+import os
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import UUID
+
+from starlette.testclient import TestClient
+from backend.training.clients import check_session
+from backend.training.db import Session
+from backend.training.main import app
+from backend.training.models import PlanRequest
+
+requests = "/api/v1/plans/requests"
+with Session() as db:
+    actor = db.get(PlanRequest, UUID(sys.argv[1])).client_id
+app.dependency_overrides[check_session] = lambda: actor
+
+def post(client, route, key, payload, expected_status=201):
+    response = client.post(route, json=payload, headers={"Idempotency-Key": key})
+    assert response.status_code == expected_status, response.text
+    return response.json()
+
+with TemporaryDirectory() as directory, TestClient(app) as client:
+    os.environ["ML_MODEL_DIR"] = directory
+    artifact = Path(directory) / "replacement.json"
+    artifact.write_text(sys.argv[2])
+    primary = post(client, requests, "primary-with-model", {"mode": "new_plan"})
+    assert [option["sessions"][0]["estimated_total_minutes"] for option in primary["options"]] == [25, 35]
+    assert all("ranking_source" not in option["explanation"] for option in primary["options"])
+
+    post(client, f"{requests}/{primary['request_id']}/confirm", "publish-primary", {
+        "option_id": primary["options"][0]["option_id"],
+    })
+    current = client.get("/api/v1/plans/current").json()["current"]
+    payload = {
+        "mode": "replace_item", "base_plan_version_id": current["plan_version_id"],
+        "item_id": current["sessions"][0]["positions"][0]["item_id"],
+    }
+    draft = post(client, requests, "ml-replacement", payload)
+    assert draft["options"][0]["explanation"]["ranking_source"] == "ml"
+    assert "replacement_candidate_minutes" not in draft["options"][0]
+    artifact.write_text("{")
+    assert post(client, requests, "ml-replacement", payload, 200) == draft
+    assert client.get(f"{requests}/{draft['request_id']}").json() == draft
+    fresh = post(client, requests, "new-after-model-failure", payload)
+    assert fresh["options"][0]["explanation"]["ranking_source"] == "fallback"
+    print(json.dumps(draft))
+"""
+    draft = json.loads(compose(
+        "exec", "-T", "training", "python", "-c", script,
+        baseline["request_id"], json.dumps(model_artifact()),
+    ).stdout)
+    ranked = draft["options"][0]
+    replacement_iri = ranked["sessions"][0]["positions"][0]["exercise_iri"]
+    changed = deepcopy(fixtures)
+    for candidate in changed["synthetic_catalog"]["entries"]:
+        if candidate["exercise_iri"] == replacement_iri:
+            candidate["required_equipment_ids"] = ["rack"]
+            break
+    try:
+        replace_catalog(changed)
+        response = signed_in.post(
+            f"{PATH}/{draft['request_id']}/confirm",
+            headers={"Idempotency-Key": "reject-ml-replacement"},
+            json={"option_id": ranked["option_id"], "base_plan_version_id": draft["base_plan_version_id"]},
+        )
+        assert response.status_code == 409, response.text
+        assert response.json()["error"]["code"] == "OPTION_NOT_ELIGIBLE"
+        current = signed_in.get("/api/v1/plans/current").json()["current"]
+        assert current["plan_version_id"] == draft["base_plan_version_id"]
+    finally:
+        replace_catalog(fixtures)
