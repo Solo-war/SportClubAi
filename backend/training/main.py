@@ -13,6 +13,7 @@ from backend.catalog.client import references
 from backend.common import ApiError, application, internal
 from backend.training.clients import check_session
 from backend.training.db import database
+from backend.training.ml_features import HistoryFeaturesRequest, HistoryFeaturesResponse, get_history_features
 from backend.training.models import Plan, PlanVersion
 from backend.training.outbox_relay import run_outbox_relay
 from backend.training.plan_requests import router
@@ -102,4 +103,14 @@ def active_plan_summary(client_id: UUID, db: Annotated[Session, Depends(database
     return ActivePlanSummary(
         has_current_plan=version_id is not None,
         plan_version_id=version_id,
+    )
+
+
+@app.post("/internal/v1/ml/history-features", dependencies=[Depends(internal)])
+def history_features(
+    payload: HistoryFeaturesRequest, db: Annotated[Session, Depends(database)],
+) -> HistoryFeaturesResponse:
+    return HistoryFeaturesResponse(
+        as_of=payload.as_of,
+        items=get_history_features(db, payload.client_ids, payload.as_of),
     )
