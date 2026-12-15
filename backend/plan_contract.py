@@ -68,6 +68,7 @@ class Slot(BaseModel):
     slot_focus: str
     exercise_pool_iris: list[str]
     prescription: Prescription
+    replacement_pool_iris: list[str] = Field(default_factory=list)
 
 
 class SessionTemplate(BaseModel):

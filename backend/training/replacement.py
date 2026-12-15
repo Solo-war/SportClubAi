@@ -57,7 +57,7 @@ def replacement_pool(
     for template in ordered:
         for slot in template.session_template.slots:
             if slot.slot_focus == position.slot_focus:
-                for iri in slot.exercise_pool_iris:
+                for iri in (*slot.exercise_pool_iris, *slot.replacement_pool_iris):
                     if iri != position.exercise_iri:
                         by_iri.setdefault(iri, template)
     return by_iri

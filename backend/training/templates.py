@@ -29,13 +29,8 @@ def load_templates(
 
         return TemplateCatalog.model_validate(demo_data()["templates"])
 
-    _, templates, digest = _read_production(path)
-
-    template_iris = {
-        iri for entry in templates.entries
-        for slot in entry.session_template.slots
-        for iri in slot.exercise_pool_iris
-    }
+    templates, digest = _read_production(path)
+    template_iris = _exercise_iris(templates)
     if template_iris and exercise_iris is None:
         raise TemplateLoadError("Production template exercise IRIs require catalog validation")
     unknown = template_iris - (exercise_iris or set())
@@ -50,16 +45,20 @@ def load_template_version(path: Path = DEFAULT_TEMPLATE_PATH, source: str | None
         from backend.catalog.main import demo_data
 
         return demo_data()["templates"]["template_version"]
-    _, templates, digest = _read_production(path)
+    templates, digest = _read_production(path)
     return f"{templates.template_version}:{digest}"
 
 
 def template_exercise_iris(path: Path = DEFAULT_TEMPLATE_PATH) -> set[str]:
-    raw, _, _ = _read_production(path)
+    templates, _ = _read_production(path)
+    return _exercise_iris(templates)
+
+
+def _exercise_iris(templates: TemplateCatalog) -> set[str]:
     return {
-        iri for entry in raw["entries"]
-        for slot in entry["session_template"]["slots"]
-        for iri in slot["exercise_pool_iris"]
+        iri for entry in templates.entries
+        for slot in entry.session_template.slots
+        for iri in (*slot.exercise_pool_iris, *slot.replacement_pool_iris)
     }
 
 
@@ -87,4 +86,4 @@ def _read_production(path: Path):
         raise TemplateLoadError(f"Invalid production templates: {error}") from error
     if not isinstance(raw, dict) or set(raw) != {"template_version", "entries"}:
         raise TemplateLoadError("Production templates must contain only template_version and entries")
-    return raw, templates, sha256(raw_bytes).hexdigest()
+    return templates, sha256(raw_bytes).hexdigest()

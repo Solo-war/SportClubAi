@@ -7,7 +7,11 @@ def test_fixture_candidates_return_version_and_evidence(monkeypatch, fixtures):
     monkeypatch.setenv("SERVICE_KEY", "catalog-test-key")
     monkeypatch.setenv("PLAN_CATALOG_SOURCE", "synthetic")
     catalog = fixtures["synthetic_catalog"]
-    requested = [entry["exercise_iri"] for entry in catalog["entries"]]
+    requested = [
+        "urn:ai-trainer:fixture:exercise:lower-short",
+        "urn:ai-trainer:fixture:exercise:lower-long",
+        "urn:ai-trainer:fixture:exercise:replacement-compact",
+    ]
     request = {
         "exercise_iris": requested + ["urn:unknown"],
         "limitation_iris": [],
@@ -21,7 +25,7 @@ def test_fixture_candidates_return_version_and_evidence(monkeypatch, fixtures):
         assert response.status_code == 200
         data = response.json()
         assert data["catalog_version"] == catalog["catalog_version"]
-        assert [row["estimated_position_minutes"] for row in data["candidates"]] == [22, 31]
+        assert [row["estimated_position_minutes"] for row in data["candidates"]] == [22, 31, 19]
         assert all(row["evidence"]["state"] == "confirmed_for_scope" for row in data["candidates"])
         assert data["unknown_iris"] == ["urn:unknown"]
 

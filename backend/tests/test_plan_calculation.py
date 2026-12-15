@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from backend.plan_contract import CatalogEvaluation, PlanContext, TemplateCatalog
-from backend.training.calculation import calculate_plan
+from backend.training.calculation import calculate_plan, matching_templates
 
 
 def inputs(fixtures, **patch):
@@ -10,12 +10,17 @@ def inputs(fixtures, **patch):
         revision_id=UUID(int=3), profile_version=UUID(int=4), profile={"training_level": "beginner"},
         answers=fixtures["clients"]["demo_client"]["answers"] | patch,
     )
+    templates = TemplateCatalog.model_validate(fixtures["templates"])
+    iris = {
+        iri for template in matching_templates(context, templates)
+        for slot in template.session_template.slots for iri in slot.exercise_pool_iris
+    }
     source = fixtures["synthetic_catalog"]
     catalog = CatalogEvaluation(
         catalog_version=source["catalog_version"], source=source["source"],
-        candidates=source["entries"], unknown_iris=[],
+        candidates=[entry for entry in source["entries"] if entry["exercise_iri"] in iris], unknown_iris=[],
     )
-    return context, TemplateCatalog.model_validate(fixtures["templates"]), catalog
+    return context, templates, catalog
 
 
 def test_s01_s02_rank_by_preference(fixtures):

@@ -5,6 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
+import pytest
 
 from backend.tests.test_questionnaire import PATH as QUESTIONNAIRE, save
 
@@ -72,6 +73,10 @@ def test_s01_saved_snapshot(signed_in, fixtures):
     assert result["input_versions"]["context_version"] == completed["context_version"]
     assert result["confirmation"] is None
     assert [o["sessions"][0]["estimated_total_minutes"] for o in result["options"]] == [25, 35]
+    assert [o["sessions"][0]["positions"][0]["exercise_iri"] for o in result["options"]] == [
+        "urn:ai-trainer:fixture:exercise:lower-short",
+        "urn:ai-trainer:fixture:exercise:lower-long",
+    ]
     assert all([s["weekday"] for s in o["sessions"]] == [2, 5] for o in result["options"])
     assert signed_in.get(f"{PATH}/{result['request_id']}").json() == result
     assert get_counts(result["request_id"]) == [1, 0, 1]
@@ -81,6 +86,24 @@ def test_s02_saved_order(signed_in, fixtures):
     complete(signed_in, fixtures, preferred_session_minutes=35)
     result = generate(signed_in).json()
     assert [o["sessions"][0]["estimated_total_minutes"] for o in result["options"]] == [35, 25]
+
+
+def test_production_templates_collect_and_validate_both_exercise_pools(tmp_path, fixtures):
+    from backend.training.templates import TemplateLoadError, load_templates, template_exercise_iris
+
+    template = fixtures["templates"]["entries"][0]
+    slot = template["session_template"]["slots"][0]
+    slot["exercise_pool_iris"] = ["urn:test:primary"]
+    slot["replacement_pool_iris"] = ["urn:test:replacement"]
+    path = tmp_path / "templates.json"
+    path.write_text(json.dumps({"template_version": "test", "entries": [template]}))
+
+    iris = template_exercise_iris(path)
+    assert iris == {"urn:test:primary", "urn:test:replacement"}
+    for unknown in iris:
+        with pytest.raises(TemplateLoadError, match=unknown):
+            load_templates(path, exercise_iris=iris - {unknown}, source="production")
+    assert load_templates(path, exercise_iris=iris, source="production").entries
 
 
 def test_s04_exact_and_new_key(signed_in, fixtures):

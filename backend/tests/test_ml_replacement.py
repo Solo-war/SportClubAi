@@ -5,12 +5,12 @@ from uuid import uuid4
 import pytest
 
 from backend.plan_contract import (
-    Candidate, CatalogEvaluation, Evidence, PlanAnswers, PlanContext, PlanPosition,
-    PlanSession, RepeatedPrescription, TrainingProfile,
+    Candidate, CatalogEvaluation, EvaluateCandidatesRequest, Evidence, PlanAnswers, PlanContext, PlanPosition,
+    PlanSession, PlanTemplate, RepeatedPrescription, TrainingProfile,
 )
 from backend.tests.publication_helpers import replace_catalog
 from backend.tests.test_plan_requests import PATH, complete, compose, generate
-from backend.training.replacement import calculate_replacement
+from backend.training.replacement import calculate_replacement, replacement_pool
 
 GOAL = "lower_body_strength"
 LIMITATION = "urn:test:knee-injury"
@@ -92,12 +92,23 @@ def exercise_order(result):
     return [option.sessions[1].positions[1].exercise_iri for option in result.options]
 
 
-def test_model_ranks_all_admitted_replacements_before_the_limit(replacement_case):
+def test_model_ranks_all_admitted_replacements_before_the_limit(replacement_case, monkeypatch):
+    from backend.training import ml_replacement
+
     *_, path = replacement_case
     path.write_text(json.dumps(model_artifact()))
+    real_score = ml_replacement.score_replacement
+    scored = []
+
+    def record_score(model, features):
+        scored.append(features.candidate_minutes)
+        return real_score(model, features)
+
+    monkeypatch.setattr(ml_replacement, "score_replacement", record_score)
 
     result = calculate(replacement_case)
 
+    assert sorted(scored) == [5, 17, 22, 25, 30]
     assert exercise_order(result) == ["long", "slightly-long", "near"]
     assert all(option.explanation.ranking_source == "ml" for option in result.options)
     assert {(entry.exercise_iri, entry.code) for entry in result.diagnostics} == {
@@ -106,6 +117,72 @@ def test_model_ranks_all_admitted_replacements_before_the_limit(replacement_case
         ("incomplete", "CATALOG_DATA_INCOMPLETE"),
         (None, "SESSION_TIME_LIMIT_EXCEEDED"),
     }
+
+
+def test_real_synthetic_replacement_pool_ranks_at_least_two(fixtures, monkeypatch, tmp_path):
+    from backend.catalog import main as catalog_api
+    from backend.training import plan_requests
+    from backend.training.calculation import calculate_plan, rank
+    from backend.training.templates import load_templates
+
+    monkeypatch.setenv("PLAN_CATALOG_SOURCE", "synthetic")
+    monkeypatch.setenv("ML_MODEL_DIR", str(tmp_path))
+    demo = fixtures["clients"]["demo_client"]
+    context = PlanContext(
+        client_id=uuid4(), readiness="ready", context_version=uuid4(), revision_id=uuid4(),
+        profile_version=uuid4(), profile=TrainingProfile(training_level=demo["expected_training_level"]),
+        answers=PlanAnswers.model_validate(demo["answers"]),
+    )
+    monkeypatch.setattr(plan_requests, "fetch_plan_context", lambda _: context)
+
+    def evaluate(exercise_iris, limitation_iris, context_version):
+        return catalog_api.evaluate_candidates(EvaluateCandidatesRequest(
+            exercise_iris=exercise_iris, limitation_iris=limitation_iris, context_version=context_version,
+        ))
+
+    monkeypatch.setattr(plan_requests, "evaluate_candidates", evaluate)
+    _, templates, catalog, _ = plan_requests.inputs(context.client_id, load_templates())
+    primary = calculate_plan(context, templates, catalog)
+    assert [option.sessions[0].estimated_total_minutes for option in primary.options] == [25, 35]
+    sessions = primary.options[0].sessions
+    pool = replacement_pool(context, templates, sessions[0].positions[0])
+
+    _, _, catalog, _ = plan_requests.inputs(context.client_id, templates, (sessions, 0, 0))
+    assert not catalog.unknown_iris
+    prefix = "urn:ai-trainer:fixture:exercise:"
+    assert {candidate.exercise_iri.removeprefix(prefix) for candidate in catalog.candidates} == {
+        "lower-short", "lower-long", "replacement-compact", "replacement-medium", "replacement-extended",
+    }
+
+    fallback = calculate_replacement(context, sessions, 0, 0, catalog, candidate_templates=pool)
+    (tmp_path / "replacement.json").write_text(json.dumps(model_artifact()))
+    ranked = calculate_replacement(context, sessions, 0, 0, catalog, candidate_templates=pool)
+
+    def first_session_order(result):
+        return [option.sessions[0].positions[0].exercise_iri.removeprefix(prefix) for option in result.options]
+
+    assert fallback.options == sorted(fallback.options, key=rank)
+    assert first_session_order(fallback) == ["replacement-compact", "replacement-medium", "replacement-extended"]
+    assert all(option.explanation.ranking_source == "fallback" for option in fallback.options)
+    assert first_session_order(ranked) == ["lower-long", "replacement-extended", "replacement-medium"]
+    assert all(option.explanation.ranking_source == "ml" for option in ranked.options)
+
+
+def test_replacement_without_current_limitation_evidence_requires_review(replacement_case, fixtures):
+    context, sessions, catalog, _ = replacement_case
+    candidate = next(entry for entry in catalog.candidates if entry.exercise_iri == "near")
+    candidate.evidence = Evidence(state="confirmed_for_scope", profile_scope="none_confirmed",
+                                  covered_limitation_iris=[])
+    template = PlanTemplate.model_validate(fixtures["templates"]["entries"][0])
+    result = calculate_replacement(
+        context, sessions, 1, 1, catalog, candidate_templates={"near": template},
+    )
+
+    assert result.status == "review_required"
+    assert result.options == []
+    assert [(entry.exercise_iri, entry.status, entry.code) for entry in result.diagnostics] == [
+        ("near", "needs_review", "LIMITATION_EVIDENCE_MISSING"),
+    ]
 
 
 def test_model_uses_legacy_order_for_score_ties(replacement_case):

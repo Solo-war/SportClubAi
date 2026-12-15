@@ -36,8 +36,8 @@
     }
   },
   "synthetic_catalog": {
-    "catalog_version": "demo-synthetic-1",
-    "source": "Synthetic test adapter data. These IRIs are not individuals in the canonical OWL file.",
+    "catalog_version": "demo-synthetic-2",
+    "source": "Synthetic test adapter data, including artificial durations and evidence for the replacement scenarios.",
     "entries": [
       {
         "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-short",
@@ -66,6 +66,48 @@
           "profile_scope": "none_confirmed",
           "covered_limitation_iris": []
         }
+      },
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:replacement-compact",
+        "display_name": "Учебная замена на 19 минут",
+        "exercise_focus": "lower_body_strength",
+        "estimated_position_minutes": 19,
+        "required_equipment_ids": [],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
+      },
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:replacement-medium",
+        "display_name": "Учебная замена на 25 минут",
+        "exercise_focus": "lower_body_strength",
+        "estimated_position_minutes": 25,
+        "required_equipment_ids": [],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
+      },
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:replacement-extended",
+        "display_name": "Учебная замена на 30 минут",
+        "exercise_focus": "lower_body_strength",
+        "estimated_position_minutes": 30,
+        "required_equipment_ids": [],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
       }
     ],
     "form_references": {
@@ -76,7 +118,7 @@
     }
   },
   "templates": {
-    "template_version": "demo-template-1",
+    "template_version": "demo-template-2",
     "entries": [
       {
         "template_key": "template_short",
@@ -91,6 +133,10 @@
               "slot_focus": "lower_body_strength",
               "exercise_pool_iris": [
                 "urn:ai-trainer:fixture:exercise:lower-short"
+              ],
+              "replacement_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:replacement-compact",
+                "urn:ai-trainer:fixture:exercise:replacement-medium"
               ],
               "prescription": {
                 "kind": "timed",
@@ -115,6 +161,9 @@
               "slot_focus": "lower_body_strength",
               "exercise_pool_iris": [
                 "urn:ai-trainer:fixture:exercise:lower-long"
+              ],
+              "replacement_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:replacement-extended"
               ],
               "prescription": {
                 "kind": "timed",
