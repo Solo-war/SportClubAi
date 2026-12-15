@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('manages campaigns: empty state, create 14-day campaign, pause/resume, and audience preview', async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem('sportclubai.role', 'staff'))
+  await page.route('**/api/v1/staff/engagement/clients', route => route.fulfill({ json: { items: [] } }))
 
   let campaigns = []
   let audienceResponse = {
@@ -181,6 +182,7 @@ test('staff audience avoids contradictory badge for already-notified clients and
 }) => {
   await page.addInitScript(() => sessionStorage.setItem('sportclubai.role', 'staff'))
 
+  await page.route('**/api/v1/staff/engagement/clients', route => route.fulfill({ json: { items: [] } }))
   await page.route('**/api/v1/staff/engagement/campaigns', (route) =>
     route.fulfill({
       json: {
