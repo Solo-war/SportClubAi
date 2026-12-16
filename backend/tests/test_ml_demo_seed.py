@@ -83,12 +83,13 @@ def isolated_compose(tmp_path):
     }))
     root = Path(__file__).resolve().parents[2]
 
-    def compose(*args, fail=False):
+    def compose(*args, fail=False, demo_password=None):
+        run_env = {**env, "ML_DEMO_PASSWORD": demo_password} if demo_password else env
         result = subprocess.run(
             ["docker", "compose", "-p", project, "-f", "compose.yaml", "-f", str(overrides), *args],
-            env=env, cwd=root, text=True, capture_output=True,
+            env=run_env, cwd=root, text=True, capture_output=True,
         )
-        assert env["ML_DEMO_PASSWORD"] not in result.stdout + result.stderr
+        assert run_env["ML_DEMO_PASSWORD"] not in result.stdout + result.stderr
         if fail:
             assert result.returncode != 0
             return result.stderr
@@ -186,3 +187,109 @@ def test_seed_100_replay_conflicts_and_no_notifications(isolated_compose):
     assert sql("engagement", "SELECT count(*) FROM delivery_attempts") == "0"
     assert sql("training", "SELECT client_id,max(visited_at) FROM visits GROUP BY client_id ORDER BY client_id") == sql(
         "engagement", "SELECT client_id,last_visited_at FROM activity_summaries ORDER BY client_id")
+
+
+@pytest.mark.skipif(os.getenv("RUN_ML_SEED_TEST") != "1", reason="requires disposable Compose project")
+def test_restart_next_day_reuses_manifest(isolated_compose):
+    compose = isolated_compose
+
+    def clients_sql(query):
+        return compose("exec", "-T", "db", "psql", "-v", "ON_ERROR_STOP=1", "-U", "clients",
+                       "-d", "clients_db", "-Atc", query)
+
+    def init(day, *, build=False, overrides=(), **kwargs):
+        code = f"""
+from datetime import datetime
+from backend.demo import init_demo
+
+class FrozenDatetime(datetime):
+    @classmethod
+    def now(cls, tz):
+        return cls(2026, 12, {day}, tzinfo=tz)
+
+init_demo.datetime = FrozenDatetime
+init_demo.main()
+"""
+        build_args = ["--build"] if build else []
+        return compose("--profile", "demo", "run", "--rm", "--no-deps", *build_args,
+                       "-e", "SEED_COUNT=2", "-e", "OPENBLAS_NUM_THREADS=1", "-e", "OMP_NUM_THREADS=1",
+                       *overrides, "demo-init", "python", "-c", code, **kwargs)
+
+    def read_state(command, *args):
+        return compose("--profile", "demo", "run", "--rm", "--no-deps", "demo-init", command, *args)
+
+    def snapshot():
+        return clients_sql("""SELECT c.id,c.username,c.password_hash,r.created_at,r.answers FROM clients c
+            LEFT JOIN questionnaire_revisions r ON r.client_id=c.id ORDER BY c.username,r.revision_no""")
+
+    clients_sql("""INSERT INTO clients (id,username,role,password_hash) VALUES
+        (gen_random_uuid(),'demo','client','demo-existing'),
+        (gen_random_uuid(),'coach','staff','coach-existing'),
+        (gen_random_uuid(),'ml-demo-001','client','occupied');
+        INSERT INTO questionnaire_revisions (id,client_id,revision_no,state,answers)
+        SELECT gen_random_uuid(),id,1,'draft','{"goal_code":"existing"}' FROM clients WHERE username='demo'""")
+    old_accounts = snapshot()
+    collision = init(14, build=True, fail=True)
+    assert "ml-demo-001" in collision and "восстанов" in collision.lower()
+    assert snapshot() == old_accounts
+    read_state("test", "!", "-e", "/demo-state/manifest.json")
+    clients_sql("DELETE FROM clients WHERE username='ml-demo-001'")
+
+    first_password = uuid4().hex
+    init(14, demo_password=first_password)
+    before = snapshot()
+    assert len(before.splitlines()) == 4
+    assert "coach-existing" in before and "demo-existing" in before and '"goal_code": "existing"' in before
+    manifest_path = "/demo-state/manifest.json"
+    manifest_json = read_state("cat", manifest_path)
+    manifest = json.loads(manifest_json)
+    assert manifest["as_of"] == "2026-12-14T00:00:00Z"
+    assert manifest["ingested"] is True
+    assert first_password not in manifest_json
+    artifacts = [f"/ml-models/{name}.json" for name in ("behavior", "risk", "replacement", "metrics")]
+    models_before = read_state("sha256sum", *artifacts)
+    model_inodes = read_state("stat", "-c", "%i", *artifacts)
+
+    second_password = uuid4().hex
+    init(15, demo_password=second_password)
+    assert snapshot() == before
+    assert read_state("cat", manifest_path) == manifest_json
+    assert read_state("sha256sum", *artifacts) == models_before
+    assert read_state("stat", "-c", "%i", *artifacts) == model_inodes
+    assert second_password not in read_state("cat", manifest_path)
+
+    for override, reason in (("SERVICE_KEY=" + uuid4().hex, "SERVICE_KEY"),
+                             ("SEED_COUNT=1", "параметр"), ("SEED_SEED=42", "параметр")):
+        assert reason in init(15, overrides=("-e", override), fail=True)
+        assert snapshot() == before
+        assert read_state("cat", manifest_path) == manifest_json
+        assert read_state("sha256sum", *artifacts) == models_before
+
+    # A previous installation can have a valid four-feature replacement model.
+    replacement_path = "/ml-models/replacement.json"
+    read_state("python", "-c", """
+import json
+from pathlib import Path
+path = Path('/ml-models/replacement.json')
+model = json.loads(path.read_text())
+assert model['schema_version'] == 2
+model.update(schema_version=1, model_version='replacement-synthetic-v1')
+for field in ('feature_names', 'mean', 'scale', 'impute', 'coef'):
+    model[field] = model[field][:4]
+path.write_text(json.dumps(model))
+""")
+    legacy_models = read_state("sha256sum", *artifacts)
+    assert legacy_models != models_before
+    init(15)
+    assert read_state("sha256sum", *artifacts) == legacy_models
+    assert read_state("stat", "-c", "%i", *artifacts) == model_inodes
+    assert "fallback" in compose("exec", "-T", "training", "python", "-m", "backend.demo.init_demo",
+                                 "--check-models", "training")
+    assert snapshot() == before
+
+    read_state("mv", manifest_path, manifest_path + ".backup")
+    assert "восстанов" in init(15, fail=True).lower()
+    assert snapshot() == before
+    read_state("test", "!", "-e", manifest_path)
+    assert read_state("cat", manifest_path + ".backup") == manifest_json
+    assert read_state("sha256sum", *artifacts) == legacy_models
