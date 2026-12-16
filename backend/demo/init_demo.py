@@ -76,6 +76,8 @@ def _initialize_clients(path: Path, seed: int, count: int, password: str) -> Man
             coach = db.scalar(select(Client).where(Client.username == "coach"))
             if coach is not None and (coach.role != "staff" or manifest.coach_id not in (None, coach.id)):
                 raise SystemExit("Имя coach уже занято аккаунтом, который не соответствует манифесту")
+            if coach is not None:
+                print("У существующего сотрудника coach сохранён прежний пароль.")
             if coach is None and manifest.coach_id is not None:
                 if manifest.ingested or db.get(Client, manifest.coach_id) is not None:
                     raise SystemExit("Аккаунт coach не соответствует сохранённому манифесту")
