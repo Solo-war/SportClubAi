@@ -29,6 +29,7 @@ class ReplacementFeatures(BaseModel):
     level_distance: int = Field(ge=0, le=2)
     candidate_minutes: int = Field(gt=0)
     max_minutes: int = Field(gt=0)
+    is_cardio: int = Field(default=0, ge=0, le=1)
 
 
 class Workout(Protocol):

@@ -218,7 +218,7 @@ def _replacements(
         )
         features = ReplacementFeatures(
             duration_distance=distance, level_distance=level_distance, candidate_minutes=minutes,
-            max_minutes=client.answers.max_session_minutes,
+            max_minutes=client.answers.max_session_minutes, is_cardio=int(context.answers.goal_code == "cardio_endurance"),
         )
         # Artificial preference, independent of eligibility checks and reviewer decisions.
         label = int(distance + 8 * level_distance <= 18)

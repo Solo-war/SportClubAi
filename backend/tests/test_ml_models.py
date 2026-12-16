@@ -60,13 +60,21 @@ def test_training_exports_reproducible_models_and_metrics(tmp_path):
         a = load_model(first / f'{kind}.json', kind)
         b = load_model(second / f'{kind}.json', kind)
         assert a is not None and a == b
+        assert a["schema_version"] == (2 if kind == "replacement" else 1)
+        assert a["model_version"] == f"{kind}-synthetic-v{a['schema_version']}"
+        if kind == "replacement":
+            assert a["feature_names"] == [
+                "duration_distance", "level_distance", "candidate_minutes", "max_minutes", "is_cardio",
+            ]
+            assert a["synthetic_features"] == a["feature_names"]
+            assert a["synthetic_label"] == "duration_distance + 8 * level_distance <= 18"
     assert 0 <= metrics['risk_brier'] <= 1
     assert 0 <= metrics['replacement_hit_at_3'] <= 1
     assert 0 <= metrics['replacement_ndcg_at_3'] <= 1
     assert metrics['data_source'] == 'synthetic_v1'
 
 
-def test_exported_predictions_match_training_estimators():
+def test_exported_predictions_match_training_estimators(tmp_path):
     import numpy as np
     from backend.ml.synthetic import make_dataset
     from backend.ml.train import _fit, _prepare, HISTORY_FEATURES, REPLACEMENT_FEATURES
@@ -79,8 +87,18 @@ def test_exported_predictions_match_training_estimators():
         ('replacement', dataset.replacements, REPLACEMENT_FEATURES, score_replacement),
     ):
         artifact, scaler, estimator = _fit(kind, rows, names, now)
-        values, _ = _prepare(rows[:30], names, artifact['impute'])
+        if kind == "replacement":
+            sample = [row for row in rows if row.features.is_cardio == 0][:30]
+            sample += [row for row in rows if row.features.is_cardio == 1][:30]
+            assert {row.features.is_cardio for row in sample} == {0, 1}
+        else:
+            sample = rows[:30]
+        path = tmp_path / f"{kind}.json"
+        path.write_text(json.dumps(artifact))
+        loaded = load_model(path, kind)
+        assert loaded is not None
+        values, _ = _prepare(sample, names, artifact['impute'])
         scaled = scaler.transform(values)
         expected = estimator.predict(scaled) if kind == 'behavior' else estimator.predict_proba(scaled)[:, 1]
-        actual = [predict(artifact, row.features) for row in rows[:30]]
+        actual = [predict(loaded, row.features) for row in sample]
         assert np.allclose(expected, actual, atol=1e-6)

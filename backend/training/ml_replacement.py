@@ -18,7 +18,7 @@ def load_replacement_model() -> Model | None:
         model = load_model(path, "replacement")
     except RecursionError:
         return None
-    if model is not None and model["feature_names"] == list(ReplacementFeatures.model_fields):
+    if model is not None and model["schema_version"] == 2 and model["feature_names"] == list(ReplacementFeatures.model_fields):
         return model
     return None
 
@@ -41,6 +41,7 @@ def rank_replacements(
             level_distance=option.explanation.template_level_distance,
             candidate_minutes=candidate_minutes,
             max_minutes=context.answers.max_session_minutes,
+            is_cardio=int(context.answers.goal_code == "cardio_endurance"),
         )
         score = score_replacement(model, features)
         if not isinstance(score, (int, float)) or isinstance(score, bool) or not math.isfinite(score):

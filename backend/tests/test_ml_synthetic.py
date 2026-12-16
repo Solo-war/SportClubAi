@@ -17,8 +17,10 @@ DAY = timedelta(days=1)
 def test_deterministic_data_and_separate_populations():
     first = make_dataset(42, 8, END)
     assert first == make_dataset(42, 8, END)
-    for other in (make_dataset(43, 8, END), make_dataset(42, 8, END, namespace="demo")):
-        assert {c.client_id for c in first.clients}.isdisjoint(c.client_id for c in other.clients)
+    validation = make_dataset(43, 8, END, namespace="validation")
+    demo = make_dataset(42, 8, END, namespace="demo")
+    assert len({client.client_id for dataset in (first, validation, demo) for client in dataset.clients}) == 24
+    for other in (validation, demo):
         assert [v.visited_at for v in first.clients[0].visits] != [v.visited_at for v in other.clients[0].visits]
 
 
@@ -34,6 +36,8 @@ def test_demo_clients_have_compatible_schedules_and_workouts(monkeypatch, fixtur
     assert len({c.answers.limitations_status for c in clients}) == 2
     assert len({c.plan.template_key for c in clients}) > 1
     assert len({w.rpe for c in clients for w in c.workouts}) > 3
+    assert {client.answers.goal_code for client in clients} == {"lower_body_strength", "cardio_endurance"}
+    exercises = {entry["exercise_iri"]: entry for entry in fixtures["synthetic_catalog"]["entries"]}
     for client in clients:
         answers = client.answers
         questionnaire.validate_answers(answers.model_dump(), complete=True)
@@ -43,6 +47,10 @@ def test_demo_clients_have_compatible_schedules_and_workouts(monkeypatch, fixtur
         assert days <= set(answers.available_weekdays)
         assert all(s.estimated_total_minutes <= answers.max_session_minutes for s in client.plan.sessions)
         assert all(p.slot_focus == answers.goal_code for s in client.plan.sessions for p in s.positions)
+        assert all(
+            exercises[p.exercise_iri]["exercise_focus"] == answers.goal_code
+            for session in client.plan.sessions for p in session.positions
+        )
         visits = [v.visited_at for v in client.visits]
         assert visits == sorted(set(visits)) and visits[-1] <= END
         for workout in client.workouts:
@@ -97,10 +105,12 @@ def test_observations_have_both_classes_and_labels_match_actual_events():
 
     groups = defaultdict(list)
     assert {row.label for row in data.replacements} == {0, 1}
+    assert {row.features.is_cardio for row in data.replacements} == {0, 1}
     assert {row.as_of for row in data.replacements} == {END - i * DAY for i in (90, 60, 30)}
     for row in data.replacements:
         client = clients[row.client_id]
         assert client.answers.limitations_status == "none_confirmed"
+        assert row.features.is_cardio == {"lower_body_strength": 0, "cardio_endurance": 1}[client.answers.goal_code]
         assert row.as_of <= END
         assert row.features.candidate_minutes + client.plan.sessions[0].overhead_minutes <= row.features.max_minutes
         assert row.baseline_rank[:2] == (row.features.duration_distance, row.features.level_distance)
@@ -119,6 +129,13 @@ def test_invalid_features_and_naive_time_are_rejected():
                         mean_rpe_30d=11, high_fatigue_fraction_30d=2)
     with pytest.raises(ValueError):
         ReplacementFeatures(duration_distance=float("nan"), level_distance=1, candidate_minutes=20, max_minutes=30)
+
+
+@pytest.mark.parametrize("value", [-1, 2, True, "1"])
+def test_replacement_features_reject_non_binary_cardio(value):
+    with pytest.raises(ValueError):
+        ReplacementFeatures(duration_distance=0, level_distance=1, candidate_minutes=20, max_minutes=30,
+                            is_cardio=value)
 
 
 def test_synthetic_recent_history_adds_second_distinct_visit_without_fake_workout(monkeypatch):

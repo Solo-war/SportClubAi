@@ -17,7 +17,7 @@ from backend.ml.contracts import HISTORY_FEATURE_NAMES
 from backend.ml.synthetic import make_dataset
 
 HISTORY_FEATURES = list(HISTORY_FEATURE_NAMES)
-REPLACEMENT_FEATURES = ["duration_distance", "level_distance", "candidate_minutes", "max_minutes"]
+REPLACEMENT_FEATURES = ["duration_distance", "level_distance", "candidate_minutes", "max_minutes", "is_cardio"]
 
 
 def _raw(features, names):
@@ -52,9 +52,9 @@ def _fit(kind, rows, names, as_of):
             raise ValueError(f"{kind} requires both synthetic labels")
         fitted = LogisticRegression(random_state=42, max_iter=500).fit(scaled, labels)
     artifact = {
-        "schema_version": 1, "kind": kind, "feature_names": names, "impute": impute,
+        "schema_version": 2 if kind == "replacement" else 1, "kind": kind, "feature_names": names, "impute": impute,
         "mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist(),
-        "model_version": f"{kind}-synthetic-v1", "data_source": "synthetic_v1",
+        "model_version": f"{kind}-synthetic-v{2 if kind == 'replacement' else 1}", "data_source": "synthetic_v1",
         "trained_at": as_of.isoformat(),
     }
     if kind == "behavior":
@@ -62,6 +62,9 @@ def _fit(kind, rows, names, as_of):
     else:
         artifact["coef"] = fitted.coef_[0].tolist()
         artifact["intercept"] = float(fitted.intercept_[0])
+        if kind == "replacement":
+            artifact["synthetic_features"] = names
+            artifact["synthetic_label"] = "duration_distance + 8 * level_distance <= 18"
     return artifact, scaler, fitted
 
 

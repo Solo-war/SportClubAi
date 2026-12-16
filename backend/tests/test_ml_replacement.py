@@ -15,21 +15,21 @@ from backend.training.replacement import calculate_replacement, replacement_pool
 GOAL = "lower_body_strength"
 LIMITATION = "urn:test:knee-injury"
 LEGACY_ORDER = ["near", "slightly-long", "slightly-short"]
-FEATURES = ["duration_distance", "level_distance", "candidate_minutes", "max_minutes"]
+FEATURES = ["duration_distance", "level_distance", "candidate_minutes", "max_minutes", "is_cardio"]
 
 
 def model_artifact(*, coef=None):
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "kind": "replacement",
-        "model_version": "test-replacement-v1",
+        "model_version": "test-replacement-v2",
         "data_source": "synthetic_v1",
         "trained_at": "2026-12-15T00:00:00Z",
         "feature_names": FEATURES,
-        "impute": [0, 0, 0, 0],
-        "mean": [0, 0, 0, 0],
-        "scale": [1, 1, 1, 1],
-        "coef": coef if coef is not None else [0, 0, 0.1, 0],
+        "impute": [0, 0, 0, 0, 0],
+        "mean": [0, 0, 0, 0, 0],
+        "scale": [1, 1, 1, 1, 1],
+        "coef": coef if coef is not None else [0, 0, 0.1, 0, 1],
         "intercept": 0,
     }
 
@@ -119,9 +119,19 @@ def test_model_ranks_all_admitted_replacements_before_the_limit(replacement_case
     }
 
 
-def test_real_synthetic_replacement_pool_ranks_at_least_two(fixtures, monkeypatch, tmp_path):
+@pytest.mark.parametrize(("goal", "primary_minutes", "initial_iri", "fallback_order", "ml_order"), [
+    ("lower_body_strength", [25, 35], "lower-short",
+     ["replacement-compact", "replacement-medium", "replacement-extended"],
+     ["lower-long", "replacement-extended", "replacement-medium"]),
+    ("cardio_endurance", [23], "cardio-steady",
+     ["cardio-compact", "cardio-extended"],
+     ["cardio-extended", "cardio-compact"]),
+])
+def test_real_synthetic_replacement_pool_ranks_at_least_two(
+    fixtures, monkeypatch, tmp_path, goal, primary_minutes, initial_iri, fallback_order, ml_order,
+):
     from backend.catalog import main as catalog_api
-    from backend.training import plan_requests
+    from backend.training import ml_replacement, plan_requests
     from backend.training.calculation import calculate_plan, rank
     from backend.training.templates import load_templates
 
@@ -131,7 +141,7 @@ def test_real_synthetic_replacement_pool_ranks_at_least_two(fixtures, monkeypatc
     context = PlanContext(
         client_id=uuid4(), readiness="ready", context_version=uuid4(), revision_id=uuid4(),
         profile_version=uuid4(), profile=TrainingProfile(training_level=demo["expected_training_level"]),
-        answers=PlanAnswers.model_validate(demo["answers"]),
+        answers=PlanAnswers.model_validate(demo["answers"] | {"goal_code": goal}),
     )
     monkeypatch.setattr(plan_requests, "fetch_plan_context", lambda _: context)
 
@@ -143,29 +153,39 @@ def test_real_synthetic_replacement_pool_ranks_at_least_two(fixtures, monkeypatc
     monkeypatch.setattr(plan_requests, "evaluate_candidates", evaluate)
     _, templates, catalog, _ = plan_requests.inputs(context.client_id, load_templates())
     primary = calculate_plan(context, templates, catalog)
-    assert [option.sessions[0].estimated_total_minutes for option in primary.options] == [25, 35]
+    assert [option.sessions[0].estimated_total_minutes for option in primary.options] == primary_minutes
     sessions = primary.options[0].sessions
     pool = replacement_pool(context, templates, sessions[0].positions[0])
 
     _, _, catalog, _ = plan_requests.inputs(context.client_id, templates, (sessions, 0, 0))
     assert not catalog.unknown_iris
     prefix = "urn:ai-trainer:fixture:exercise:"
-    assert {candidate.exercise_iri.removeprefix(prefix) for candidate in catalog.candidates} == {
-        "lower-short", "lower-long", "replacement-compact", "replacement-medium", "replacement-extended",
-    }
+    assert {candidate.exercise_iri.removeprefix(prefix) for candidate in catalog.candidates} == (
+        {initial_iri} | set(fallback_order) | set(ml_order)
+    )
+    assert {candidate.exercise_focus for candidate in catalog.candidates} == {goal}
 
     fallback = calculate_replacement(context, sessions, 0, 0, catalog, candidate_templates=pool)
     (tmp_path / "replacement.json").write_text(json.dumps(model_artifact()))
+    real_score = ml_replacement.score_replacement
+    scored = []
+
+    def record_score(model, features):
+        scored.append(features.is_cardio)
+        return real_score(model, features)
+
+    monkeypatch.setattr(ml_replacement, "score_replacement", record_score)
     ranked = calculate_replacement(context, sessions, 0, 0, catalog, candidate_templates=pool)
 
     def first_session_order(result):
         return [option.sessions[0].positions[0].exercise_iri.removeprefix(prefix) for option in result.options]
 
     assert fallback.options == sorted(fallback.options, key=rank)
-    assert first_session_order(fallback) == ["replacement-compact", "replacement-medium", "replacement-extended"]
+    assert first_session_order(fallback) == fallback_order
     assert all(option.explanation.ranking_source == "fallback" for option in fallback.options)
-    assert first_session_order(ranked) == ["lower-long", "replacement-extended", "replacement-medium"]
+    assert first_session_order(ranked) == ml_order
     assert all(option.explanation.ranking_source == "ml" for option in ranked.options)
+    assert set(scored) == {{"lower_body_strength": 0, "cardio_endurance": 1}[goal]}
 
 
 def test_replacement_without_current_limitation_evidence_requires_review(replacement_case, fixtures):
@@ -187,7 +207,7 @@ def test_replacement_without_current_limitation_evidence_requires_review(replace
 
 def test_model_uses_legacy_order_for_score_ties(replacement_case):
     *_, path = replacement_case
-    path.write_text(json.dumps(model_artifact(coef=[0, 0, 0, 0])))
+    path.write_text(json.dumps(model_artifact(coef=[0, 0, 0, 0, 0])))
 
     result = calculate(replacement_case)
 
@@ -195,13 +215,19 @@ def test_model_uses_legacy_order_for_score_ties(replacement_case):
     assert all(option.explanation.ranking_source == "ml" for option in result.options)
 
 
-@pytest.mark.parametrize("problem", ["missing", "corrupt", "wrong-features"])
+@pytest.mark.parametrize("problem", ["missing", "corrupt", "wrong-features", "legacy-4-features", "legacy-5-features"])
 def test_unavailable_model_keeps_the_legacy_order(replacement_case, caplog, problem):
     context, _, _, path = replacement_case
     if problem == "corrupt":
         path.write_text("{")
     elif problem == "wrong-features":
         path.write_text(json.dumps(model_artifact() | {"feature_names": FEATURES[::-1]}))
+    elif problem.startswith("legacy"):
+        artifact = model_artifact() | {"schema_version": 1, "model_version": "replacement-synthetic-v1"}
+        if problem == "legacy-4-features":
+            for name in ("feature_names", "impute", "mean", "scale", "coef"):
+                artifact[name] = artifact[name][:-1]
+        path.write_text(json.dumps(artifact))
 
     result = calculate(replacement_case)
 

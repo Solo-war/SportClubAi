@@ -22,7 +22,7 @@ test('мобильный каркас кабинета сохраняет фок
   expect(await page.locator('body').evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
-test('сохраняет анкету и открывает профиль', async ({ page }) => {
+test('сохраняет анкету с целью кардио и открывает профиль', async ({ page }) => {
   const username = `browser-${randomUUID()}`
   execFileSync('docker', [
     'compose', '-p', process.env.TEST_COMPOSE_PROJECT ?? 'sportclubai-questionnaire-test',
@@ -39,7 +39,10 @@ test('сохраняет анкету и открывает профиль', asy
   await page.getByRole('button', { name: 'Войти' }).click()
   await expect(page.getByRole('heading', { name: 'Анкета' })).toBeVisible()
   await expect(page.locator('.questionnaire-section')).toHaveCount(3)
-  await page.getByLabel('Цель').selectOption('lower_body_strength')
+  const goal = page.getByLabel('Цель')
+  await expect(goal.getByRole('option', { name: 'Сила нижней части тела' })).toHaveCount(1)
+  await expect(goal.getByRole('option', { name: 'Кардиовыносливость' })).toHaveCount(1)
+  await goal.selectOption('cardio_endurance')
   await page.getByLabel('Тренировочный опыт').selectOption('beginner')
   await page.getByLabel('Занятий в неделю').selectOption('2')
   await page.getByLabel('Вт', { exact: true }).check()
@@ -66,6 +69,7 @@ test('сохраняет анкету и открывает профиль', asy
   await expect(page.getByLabel('Максимум минут на занятие')).toHaveValue('35')
   await page.getByRole('button', { name: 'Завершить анкету' }).click()
   await expect(page.getByRole('heading', { name: 'Тренировочный профиль' })).toBeVisible()
+  await expect(page.getByText('Кардиовыносливость', { exact: true })).toBeVisible()
   await expect(page.getByText('Начальный', { exact: true })).toBeVisible()
   await expect(page.getByText('Оборудование: нет')).toBeVisible()
   await expect(page.getByText('Ограничения: не заявлены')).toBeVisible()

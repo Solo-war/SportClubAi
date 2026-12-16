@@ -22,7 +22,7 @@ Minutes = Annotated[int, Field(ge=10, le=120)]
 Day = Annotated[int, Field(ge=1, le=7)]
 Experience = Literal["beginner", "intermediate", "experienced"]
 LEVELS = {"beginner": "Начальный", "intermediate": "Средний", "experienced": "Продвинутый"}
-KNOWN_GOALS = {"lower_body_strength"}
+KNOWN_GOALS = {"lower_body_strength", "cardio_endurance"}
 
 
 class DraftAnswers(BaseModel):
