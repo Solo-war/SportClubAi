@@ -23,6 +23,7 @@ class Client(Base):
     username: Mapped[str] = mapped_column(String(100), unique=True)
     password_hash: Mapped[str]
     role: Mapped[str] = mapped_column(default="client")
+    data_origin: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class LoginSession(Base):
@@ -104,10 +105,11 @@ def internal_staff_clients(
 ):
     if account.role != "staff":
         raise ApiError(403, "FORBIDDEN", "Нет доступа")
-    client_ids = db.scalars(
-        select(StaffClientAccess.client_id)
+    clients = db.execute(
+        select(StaffClientAccess.client_id, Client.data_origin)
         .join(Client, Client.id == StaffClientAccess.client_id)
         .where(StaffClientAccess.staff_id == account.id, Client.role == "client")
         .order_by(StaffClientAccess.client_id)
     ).all()
-    return {"client_ids": client_ids}
+    return {"client_ids": [client_id for client_id, _ in clients],
+            "client_origins": {str(client_id): origin for client_id, origin in clients}}

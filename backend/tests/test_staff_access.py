@@ -161,6 +161,27 @@ def test_staff_transport_lists_only_clients_assigned_to_current_staff_member(aut
     assert training_clients.require_staff_client(request, assigned_id) is None
 
 
+def test_internal_staff_origin_metadata_is_limited_to_assigned_clients(auth):
+    from backend.clients.auth import Client
+    from backend.clients.db import database
+
+    web, account, assign = auth
+    staff_id, token = account('staff')
+    assigned_id, _ = account('client')
+    foreign_id, _ = account('client')
+    assign(staff_id, assigned_id)
+    connection = web.app.dependency_overrides[database]()
+    db = next(connection)
+    db.get(Client, assigned_id).data_origin = 'synthetic_v1'
+    db.get(Client, foreign_id).data_origin = 'synthetic_v1'
+    db.commit()
+    connection.close()
+    response = web.get(STAFF_CLIENTS, headers=SERVICE_HEADERS | cookie_header(token))
+    assert response.status_code == 200
+    assert response.json()['client_ids'] == [str(assigned_id)]
+    assert response.json()['client_origins'] == {str(assigned_id): 'synthetic_v1'}
+
+
 def test_staff_transport_reports_unavailable_profile_service(auth, monkeypatch):
     _, account, _ = auth
     _, staff_token = account("staff")

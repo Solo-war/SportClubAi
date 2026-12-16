@@ -81,3 +81,12 @@ test('сбой одной модели сохраняет другой резу�
   await expect(cards.nth(3)).toContainText('История временно недоступна')
   await expect(cards.nth(3)).toContainText('0.2500')
 })
+
+test('происхождение клиента отдельно от происхождения модели', async ({ page }) => {
+  const synthetic = { ...client(1, prediction(0), prediction(0.5)), data_origin: 'synthetic_v1' }
+  const unknown = client(2, prediction(1), prediction(0.5))
+  const cards = await openList(page, [synthetic, unknown])
+  await expect(cards.nth(0).getByText('Учебный клиент', { exact: true })).toBeVisible()
+  await expect(cards.nth(1).getByText('Учебный клиент', { exact: true })).toHaveCount(0)
+  await expect(cards.nth(1)).toContainText('Модели обучены на синтетических данных')
+})

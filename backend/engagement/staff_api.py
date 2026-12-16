@@ -17,7 +17,7 @@ from pydantic import (
 from sqlalchemy import case, select, update
 from sqlalchemy.orm import Session
 
-from backend.auth_client import StaffIdentity, check_staff_session, require_staff_client, staff_client_ids
+from backend.auth_client import StaffIdentity, check_staff_session, require_staff_client, staff_client_ids, staff_client_details
 from backend.common import ApiError
 from backend.engagement.campaigns import (
     AudienceCandidate,
@@ -32,10 +32,11 @@ from backend.engagement.dss import (
     CampaignDraft,
     StrategyEvaluation,
     client_enabled_channels,
+    channels_for_preference,
     recommend_and_save_strategy,
 )
 from backend.engagement.ml_predictions import Prediction, predict_staff_batch
-from backend.engagement.models import ActivitySummary, Campaign, DeliveryAttempt, Message, RetentionDecision
+from backend.engagement.models import ActivitySummary, Campaign, DeliveryAttempt, DeliveryPreference, Message, RetentionDecision
 from backend.engagement.risk import RiskUpdateResult, apply_bayesian_risk_update, set_client_risk_prior
 
 router = APIRouter(prefix="/api/v1/staff/engagement")
@@ -424,6 +425,7 @@ class RetentionClientItem(BaseModel):
     risk_updated_at: datetime | None
     enabled_channels: list[str]
     ml_prediction: Prediction | None = None
+    data_origin: str | None = None
 
 
 class RetentionClientListResponse(BaseModel):
@@ -542,8 +544,10 @@ def _build_retention_client_item(
     client_id: UUID,
     summary: ActivitySummary | None,
     now_utc: datetime,
+    enabled_channels: list[str] | None = None,
 ) -> RetentionClientItem:
-    enabled_channels = client_enabled_channels(db, client_id)
+    if enabled_channels is None:
+        enabled_channels = client_enabled_channels(db, client_id)
     if summary is None:
         return RetentionClientItem(
             client_id=client_id,
@@ -617,7 +621,8 @@ def _to_risk_response(db: Session, client_id: UUID, result: RiskUpdateResult) ->
 @router.get("/clients", response_model_exclude_unset=True)
 def list_retention_clients(request: Request, db: DB, staff: Staff) -> RetentionClientListResponse:
     """List all assigned clients with attendance status, zero-visit visibility, risk, and channels."""
-    assigned_ids = list(dict.fromkeys(staff_client_ids(request)))
+    assigned, origins = staff_client_details(request)
+    assigned_ids = list(dict.fromkeys(assigned))
     if not assigned_ids:
         return RetentionClientListResponse(items=[])
     now_utc = utc_now()
@@ -628,11 +633,17 @@ def list_retention_clients(request: Request, db: DB, staff: Staff) -> RetentionC
             select(ActivitySummary).where(ActivitySummary.client_id.in_(assigned_ids))
         ).all()
     }
+    preferences = {row.client_id: row for row in db.scalars(
+        select(DeliveryPreference).where(DeliveryPreference.client_id.in_(assigned_ids))
+    ).all()}
     items = [
-        _build_retention_client_item(db, cid, summaries.get(cid), now_utc)
+        _build_retention_client_item(db, cid, summaries.get(cid), now_utc,
+                                     channels_for_preference(preferences.get(cid)))
         for cid in assigned_ids
     ]
     for item in items:
+        if origins.get(item.client_id) is not None:
+            item.data_origin = origins[item.client_id]
         if item.client_id in predictions:
             item.ml_prediction = predictions[item.client_id]
     items.sort(

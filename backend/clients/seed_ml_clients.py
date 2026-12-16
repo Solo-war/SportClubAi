@@ -39,7 +39,7 @@ def seed_accounts(db, manifest, password):
         answers = validate_answers(client.answers.model_dump(), complete=True)
         level = answers["experience_level"]
         salt = secrets.token_hex(16)
-        db.add(Client(id=cid, username=names[cid], role="client", password_hash=f"{salt}:{password_hash(password, salt)}"))
+        db.add(Client(id=cid, username=names[cid], role="client", data_origin="synthetic_v1", password_hash=f"{salt}:{password_hash(password, salt)}"))
         db.flush()
         revision = Revision(
             id=uuid5(cid, "revision"), client_id=cid, state="completed", revision_no=1,

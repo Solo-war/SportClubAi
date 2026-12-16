@@ -250,6 +250,10 @@ def _build_campaign_draft(strategy: StrategyDefinition, usable_channels: tuple[s
 def client_enabled_channels(db: Session, client_id: UUID) -> list[str]:
     """Return enabled delivery channels for a client (defaults to ['inbox'] when no preference row exists)."""
     pref = db.get(DeliveryPreference, client_id)
+    return channels_for_preference(pref)
+
+
+def channels_for_preference(pref: DeliveryPreference | None) -> list[str]:
     if pref is None:
         return ["inbox"]
     channels: list[str] = []

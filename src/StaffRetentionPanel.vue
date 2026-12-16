@@ -316,6 +316,7 @@ onBeforeUnmount(() => {
       <div class="client-head">
         <h3>{{ client.client_id }}</h3>
         <div class="badge-group">
+          <span v-if="client.data_origin === 'synthetic_v1'" class="status-badge">Учебный клиент</span>
           <span class="status-badge" :class="statusMeta(client).cls">
             {{ statusMeta(client).label }}
           </span>
