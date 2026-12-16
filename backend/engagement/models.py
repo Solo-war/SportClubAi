@@ -36,6 +36,15 @@ class ProcessedEvent(Base):
     )
 
 
+class DemoSeedEvent(Base):
+    __tablename__ = "demo_seed_events"
+
+    event_id: Mapped[UUID] = mapped_column(primary_key=True)
+    client_id: Mapped[UUID]
+    payload_sha256: Mapped[str] = mapped_column(String(64))
+    seed_version: Mapped[str] = mapped_column(String(32))
+
+
 class ActivitySummary(Base):
     __tablename__ = "activity_summaries"
     __table_args__ = (
