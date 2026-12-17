@@ -56,6 +56,7 @@ def test_educational_profile_is_explicit_and_never_uses_production_path(monkeypa
 
 
 def test_educational_templates_require_profile(monkeypatch):
+    monkeypatch.delenv("PLAN_CATALOG_SOURCE", raising=False)
     monkeypatch.delenv("OWL_EDUCATIONAL_PROFILE", raising=False)
     monkeypatch.setenv("TRAINING_TEMPLATE_PATH", str(EDUCATIONAL_TEMPLATE_PATH))
     with pytest.raises(TemplateLoadError):
@@ -115,6 +116,7 @@ def test_educational_catalog_does_not_confirm_absent_evidence(monkeypatch):
 
 
 def test_training_rejects_contraindication_and_missing_facts(monkeypatch, fixtures):
+    monkeypatch.delenv("PLAN_CATALOG_SOURCE", raising=False)
     monkeypatch.setenv("OWL_EDUCATIONAL_PROFILE", "1")
     monkeypatch.setenv("TRAINING_TEMPLATE_PATH", str(EDUCATIONAL_TEMPLATE_PATH))
     ontology = load_snapshot(ROOT / "AI_Trainer_Implementation_Context_Consolidated/ontology/sports_club_ai_v2_2.owl")
