@@ -116,6 +116,7 @@ class Candidate(BaseModel):
 class CatalogEvaluation(BaseModel):
     catalog_version: str
     source: str
+    dataset_origin: Literal["educational_fixture"] | None = Field(default=None, exclude_if=lambda value: value is None)
     candidates: list[Candidate]
     unknown_iris: list[str]
 
@@ -174,6 +175,7 @@ class InputVersions(BaseModel):
     catalog_version: str
     template_version: str
     evaluation_policy_version: str
+    dataset_origin: Literal["educational_fixture"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PublicReview(BaseModel):

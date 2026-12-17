@@ -33,6 +33,7 @@ def load_validation_inputs(actor: UUID, sessions: list[PlanSession]) -> Validati
             catalog_version=catalog.catalog_version,
             template_version=template_version,
             evaluation_policy_version=POLICY_VERSION,
+            dataset_origin=catalog.dataset_origin,
         ),
     )
 

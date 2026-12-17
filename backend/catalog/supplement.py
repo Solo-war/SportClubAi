@@ -188,6 +188,7 @@ def evaluate(
     request: EvaluateCandidatesRequest,
     snapshot: OntologySnapshot,
     supplement: Supplement,
+    *, allow_self_report: bool = True,
 ) -> CatalogEvaluation:
     requested = list(dict.fromkeys(request.exercise_iris))
     candidates = []
@@ -211,7 +212,7 @@ def evaluate(
             matching_evidence = next(
                 (record for record in item.evidence if wanted <= set(record.covered_limitation_iris)), None
             )
-        if not declared_scope:
+        if not declared_scope and allow_self_report:
             # Training calls this only with a ready PlanContext. Such a context
             # has an empty limitation list exactly when the client selected
             # `none_confirmed`; this is scoped self-report, not clinical clearance.

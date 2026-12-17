@@ -12,6 +12,19 @@ from backend.plan_contract import TemplateCatalog
 
 
 DEFAULT_TEMPLATE_PATH = Path(__file__).parent / "data" / "templates.json"
+EDUCATIONAL_TEMPLATE_PATH = Path(__file__).parents[1] / "demo" / "owl" / "templates.json"
+
+
+def configured_template_path(path: Path) -> Path:
+    if path != DEFAULT_TEMPLATE_PATH:
+        return path
+    configured = Path(os.environ.get("TRAINING_TEMPLATE_PATH", DEFAULT_TEMPLATE_PATH))
+    educational = os.environ.get("OWL_EDUCATIONAL_PROFILE") == "1"
+    if educational != (configured.resolve() == EDUCATIONAL_TEMPLATE_PATH.resolve()):
+        raise TemplateLoadError("Educational profile and template path must match")
+    if not educational and configured.resolve() != DEFAULT_TEMPLATE_PATH.resolve():
+        raise TemplateLoadError("Custom template path requires a configured educational profile")
+    return configured
 
 
 class TemplateLoadError(RuntimeError):
@@ -25,11 +38,13 @@ def load_templates(
 ) -> TemplateCatalog:
     configured_source = os.environ.get("PLAN_CATALOG_SOURCE", "") if source is None else source
     if configured_source == "synthetic":
+        if os.environ.get("OWL_EDUCATIONAL_PROFILE") == "1":
+            raise TemplateLoadError("Synthetic and educational OWL sources cannot be mixed")
         from backend.catalog.main import demo_data
 
         return TemplateCatalog.model_validate(demo_data()["templates"])
 
-    templates, digest = _read_production(path)
+    templates, digest = _read_production(configured_template_path(path))
     template_iris = _exercise_iris(templates)
     if template_iris and exercise_iris is None:
         raise TemplateLoadError("Production template exercise IRIs require catalog validation")
@@ -42,15 +57,17 @@ def load_templates(
 def load_template_version(path: Path = DEFAULT_TEMPLATE_PATH, source: str | None = None) -> str:
     configured_source = os.environ.get("PLAN_CATALOG_SOURCE", "") if source is None else source
     if configured_source == "synthetic":
+        if os.environ.get("OWL_EDUCATIONAL_PROFILE") == "1":
+            raise TemplateLoadError("Synthetic and educational OWL sources cannot be mixed")
         from backend.catalog.main import demo_data
 
         return demo_data()["templates"]["template_version"]
-    templates, digest = _read_production(path)
+    templates, digest = _read_production(configured_template_path(path))
     return f"{templates.template_version}:{digest}"
 
 
 def template_exercise_iris(path: Path = DEFAULT_TEMPLATE_PATH) -> set[str]:
-    templates, _ = _read_production(path)
+    templates, _ = _read_production(configured_template_path(path))
     return _exercise_iris(templates)
 
 

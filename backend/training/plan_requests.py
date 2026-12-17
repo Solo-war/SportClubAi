@@ -108,6 +108,7 @@ def inputs(client_id, templates: TemplateCatalog | None = None, base=None):
         context_version=context.context_version, profile_version=context.profile_version,
         catalog_version=catalog.catalog_version, template_version=templates.template_version,
         evaluation_policy_version=POLICY_VERSION,
+        dataset_origin=catalog.dataset_origin,
     )
     return context, templates, catalog, versions
 

@@ -286,6 +286,7 @@ watch(() => route.fullPath, () => {
     </button>
 
     <template v-if="result">
+      <p v-if="result.input_versions?.dataset_origin === 'educational_fixture'">Учебные данные каталога: результат требует проверки специалистом.</p>
       <p v-if="result.confirmation"><RouterLink to="/app/plans/current">План подтверждён. Открыть текущий план</RouterLink></p>
       <section v-if="result.mode === 'soft_return' && result.soft_return" class="form-panel diagnostics" aria-label="Расчёт щадящего возврата">
         <h2>Расчёт щадящего возврата</h2>
