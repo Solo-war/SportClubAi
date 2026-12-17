@@ -283,7 +283,7 @@ path.write_text(json.dumps(model))
     init(15)
     assert read_state("sha256sum", *artifacts) == legacy_models
     assert read_state("stat", "-c", "%i", *artifacts) == model_inodes
-    assert "fallback" in compose("exec", "-T", "training", "python", "-m", "backend.demo.init_demo",
+    assert "резервная сортировка" in compose("exec", "-T", "training", "python", "-m", "backend.demo.init_demo",
                                  "--check-models", "training")
     assert snapshot() == before
 
