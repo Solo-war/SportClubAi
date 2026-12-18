@@ -284,7 +284,7 @@ def _require_campaign(db: Session, campaign_id: UUID, manager: CampaignManager, 
     stmt = select(Campaign).where(Campaign.id == campaign_id)
     if manager.role != "admin":
         stmt = stmt.where(Campaign.owner_id == manager.actor_id)
-    campaign = db.scalar(stmt.with_for_update() if lock else stmt)
+    campaign = db.scalar(stmt.with_for_update(key_share=True) if lock else stmt)
     if campaign is None:
         raise ApiError(404, "NOT_FOUND", "Кампания не найдена")
     return campaign
