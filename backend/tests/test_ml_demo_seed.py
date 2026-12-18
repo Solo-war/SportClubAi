@@ -272,7 +272,7 @@ import json
 from pathlib import Path
 path = Path('/ml-models/replacement.json')
 model = json.loads(path.read_text())
-assert model['schema_version'] == 2
+assert model['schema_version'] == 3
 model.update(schema_version=1, model_version='replacement-synthetic-v1')
 for field in ('feature_names', 'mean', 'scale', 'impute', 'coef'):
     model[field] = model[field][:4]

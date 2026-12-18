@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from backend.common import internal_headers
 from backend.demo.seed_ml_clients import Manifest
-from backend.ml.contracts import HISTORY_FEATURE_NAMES, ReplacementFeatures
+from backend.ml.contracts import HISTORY_FEATURE_NAMES, REPLACEMENT_SCHEMA_VERSION, ReplacementFeatures
 from backend.ml.inference import load_model
 from backend.ml.synthetic import make_dataset
 from backend.plan_contract import SYNTHETIC_CATALOG_SOURCE
@@ -100,6 +100,13 @@ def _initialize_clients(path: Path, seed: int, count: int, password: str) -> Man
     return manifest
 
 
+def _legacy_replacement(model) -> bool:
+    return model is not None and (
+        model["schema_version"] == 1 and model["feature_names"] in (LEGACY_REPLACEMENT_FEATURES, MODEL_FEATURES["replacement"])
+        or model["schema_version"] == 2 and model["feature_names"] == MODEL_FEATURES["replacement"]
+    )
+
+
 def _ensure_models(directory: Path, as_of: datetime) -> None:
     missing = []
     for kind, features in MODEL_FEATURES.items():
@@ -111,10 +118,9 @@ def _ensure_models(directory: Path, as_of: datetime) -> None:
             model = load_model(path, kind)
         except RecursionError:
             model = None
-        legacy = (kind == "replacement" and model is not None and model["schema_version"] == 1
-                  and model["feature_names"] == LEGACY_REPLACEMENT_FEATURES)
+        legacy = kind == "replacement" and _legacy_replacement(model)
         if (model is None or (model["feature_names"] != features and not legacy)
-                or (kind == "replacement" and not legacy and model["schema_version"] != 2)):
+                or (kind == "replacement" and not legacy and model["schema_version"] != REPLACEMENT_SCHEMA_VERSION)):
             raise SystemExit(f"Модель {kind} недоступна. Восстановите её отдельной командой обучения.")
         if legacy:
             print("Сохранена прежняя модель замен; используется резервная сортировка.")
@@ -201,8 +207,7 @@ def _check_service_models(service: str) -> None:
         available = load_replacement_model() is not None
         if not available:
             legacy = load_model(Path(os.getenv("ML_MODEL_DIR", "/ml-models")) / "replacement.json", "replacement")
-            if (legacy is not None and legacy["schema_version"] == 1
-                    and legacy["feature_names"] == LEGACY_REPLACEMENT_FEATURES):
+            if _legacy_replacement(legacy):
                 available = True
                 print("Прежняя модель замен сохранена; используется резервная сортировка.")
     else:

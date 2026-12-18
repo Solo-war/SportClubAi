@@ -13,11 +13,11 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
 from backend.ml.evaluate import metrics_for
-from backend.ml.contracts import HISTORY_FEATURE_NAMES
+from backend.ml.contracts import HISTORY_FEATURE_NAMES, REPLACEMENT_SCHEMA_VERSION, ReplacementFeatures
 from backend.ml.synthetic import make_dataset
 
 HISTORY_FEATURES = list(HISTORY_FEATURE_NAMES)
-REPLACEMENT_FEATURES = ["duration_distance", "level_distance", "candidate_minutes", "max_minutes", "is_cardio"]
+REPLACEMENT_FEATURES = list(ReplacementFeatures.model_fields)
 
 
 def _raw(features, names):
@@ -51,10 +51,11 @@ def _fit(kind, rows, names, as_of):
         if set(labels) != {0, 1}:
             raise ValueError(f"{kind} requires both synthetic labels")
         fitted = LogisticRegression(random_state=42, max_iter=500).fit(scaled, labels)
+    schema_version = REPLACEMENT_SCHEMA_VERSION if kind == "replacement" else 1
     artifact = {
-        "schema_version": 2 if kind == "replacement" else 1, "kind": kind, "feature_names": names, "impute": impute,
+        "schema_version": schema_version, "kind": kind, "feature_names": names, "impute": impute,
         "mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist(),
-        "model_version": f"{kind}-synthetic-v{2 if kind == 'replacement' else 1}", "data_source": "synthetic_v1",
+        "model_version": f"{kind}-synthetic-v{schema_version}", "data_source": "synthetic_v1",
         "trained_at": as_of.isoformat(),
     }
     if kind == "behavior":

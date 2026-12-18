@@ -9,13 +9,15 @@ from pydantic import AwareDatetime, BaseModel, Field
 
 from backend.catalog.main import demo_data
 from backend.clock import club_tz
-from backend.ml.contracts import DATA_SOURCE, HistoryFeatures, ReplacementFeatures, history_features, window_start
+from backend.ml.contracts import (
+    DATA_SOURCE, HistoryFeatures, ReplacementFeatures, history_features, replacement_features, window_start,
+)
 from backend.plan_contract import (
-    Candidate, CatalogEvaluation, Day, Explanation, Level, PlanAnswers, PlanContext,
+    Candidate, CatalogEvaluation, Day, Level, PlanAnswers, PlanContext,
     PlanOption, PlanPosition, PlanTemplate, TemplateCatalog, TrainingProfile,
 )
-from backend.training.calculation import LEVELS, option_for, rank
-from backend.training.validation import validate_saved_plan
+from backend.training.calculation import LEVELS, estimate_position_minutes, option_for, rank
+from backend.training.replacement import replacement_options, replacement_pool
 
 DAY = timedelta(days=1)
 SNAPSHOT_DAYS = (90, 60, 30)
@@ -173,7 +175,9 @@ def _client(
     slot = template.session_template.slots[0]
     position = PlanPosition(
         exercise_iri=exercise.exercise_iri, display_name=exercise.display_name,
-        slot_focus=slot.slot_focus, estimated_position_minutes=exercise.estimated_position_minutes,
+        slot_focus=slot.slot_focus, estimated_position_minutes=estimate_position_minutes(
+            slot.prescription, exercise.estimated_position_minutes,
+        ),
         prescription=slot.prescription,
     )
     # A historical snapshot is not a clearance. Declared limitations still need review.
@@ -186,44 +190,17 @@ def _client(
 
 
 def _replacements(
-    client: SyntheticClient, context: PlanContext, exercise: Candidate, as_of: datetime,
+    client: SyntheticClient, context: PlanContext, templates: TemplateCatalog, catalog: CatalogEvaluation, as_of: datetime,
 ) -> Iterator[ReplacementObservation]:
-    """Vary the first exercise in the first session; keep every other session unchanged."""
+    """Use the same eligible replacements as serving, before its ranking and display limit."""
     request_id = uuid5(client.client_id, "replacement")
-    rng = Random(request_id.int)
-    session, *rest = client.plan.sessions
-    preferred = client.answers.preferred_session_minutes
-    for minutes in (10, 14, 18, 22, 26, 30, 34, 38, 42, 46, 50):
-        iri = f"urn:synthetic:replacement:{minutes}"
-        candidate = exercise.model_copy(update={"exercise_iri": iri, "estimated_position_minutes": minutes})
-        catalog = CatalogEvaluation(
-            catalog_version=DATA_SOURCE, source="synthetic", candidates=[candidate, exercise], unknown_iris=[],
-        )
-        position = session.positions[0].model_copy(update={
-            "exercise_iri": iri, "estimated_position_minutes": minutes,
-        })
-        changed = session.model_copy(update={
-            "positions": [position], "estimated_total_minutes": session.overhead_minutes + minutes,
-        })
-        sessions = [changed, *rest]
-        if validate_saved_plan(context, sessions, catalog).result != "passed":
-            continue
-        level = rng.choice(LEVELS)
-        distance = sum(abs(s.estimated_total_minutes - preferred) for s in sessions)
-        level_distance = abs(LEVELS.index(level) - LEVELS.index(client.answers.experience_level))
-        option = PlanOption(
-            template_key="replacement", template_level=level, sessions=sessions,
-            explanation=Explanation(
-                preferred_session_minutes=preferred, total_preference_distance=distance,
-                template_level_distance=level_distance,
-            ),
-        )
-        features = ReplacementFeatures(
-            duration_distance=distance, level_distance=level_distance, candidate_minutes=minutes,
-            max_minutes=client.answers.max_session_minutes, is_cardio=int(context.answers.goal_code == "cardio_endurance"),
-        )
+    sessions = client.plan.sessions
+    pool = replacement_pool(context, templates, sessions[0].positions[0])
+    result = replacement_options(context, sessions, 0, 0, catalog, candidate_templates=pool)
+    for option in result.options:
+        features = replacement_features(context, option)
         # Artificial preference, independent of eligibility checks and reviewer decisions.
-        label = int(distance + 8 * level_distance <= 18)
+        label = int(features.duration_distance + 8 * features.level_distance <= 18)
         yield ReplacementObservation(
             client_id=client.client_id, as_of=as_of, request_id=request_id, features=features,
             label=label, baseline_rank=rank(option),
@@ -239,6 +216,10 @@ def make_dataset(seed: int, n_clients: int, as_of: datetime, *, namespace: str =
     templates = TemplateCatalog.model_validate(fixtures["templates"])
     catalog = fixtures["synthetic_catalog"]
     exercises = {row["exercise_iri"]: Candidate.model_validate(row) for row in catalog["entries"]}
+    evaluation = CatalogEvaluation(
+        catalog_version=catalog["catalog_version"], source=catalog["source"],
+        candidates=list(exercises.values()), unknown_iris=[],
+    )
     clients, history, replacements = [], [], []
     for index in range(n_clients):
         client_id = uuid5(population, str(index))
@@ -250,5 +231,5 @@ def make_dataset(seed: int, n_clients: int, as_of: datetime, *, namespace: str =
         clients.append(client)
         history.extend(_history(client, as_of))
         request_time = as_of - rng.choice(SNAPSHOT_DAYS) * DAY
-        replacements.extend(_replacements(client, context, exercise, request_time))
+        replacements.extend(_replacements(client, context, templates, evaluation, request_time))
     return SyntheticDataset(as_of=as_of, clients=clients, history=history, replacements=replacements)

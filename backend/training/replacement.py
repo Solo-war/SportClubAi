@@ -71,7 +71,7 @@ def diagnostic_order(code: str):
     return REASON_RANK.get(code, len(REASON_RANK)), code
 
 
-def calculate_replacement(
+def replacement_options(
     context: PlanContext, base_sessions: list[PlanSession], session_index: int, position_index: int,
     catalog: CatalogEvaluation, *, candidate_templates: dict[str, PlanTemplate] | None = None,
 ) -> Calculation:
@@ -160,15 +160,26 @@ def calculate_replacement(
         no_template = Diagnostic(exercise_iri=None, status="excluded", code="NO_TEMPLATE_FOR_GOAL")
         diagnostics[no_template.model_dump_json()] = no_template
         exclusion_reasons.add(no_template.code)
-    ordered, ranking_source = rank_replacements(options, context, load_replacement_model() if options else None)
-    ordered = ordered[:3]
-    for option in ordered:
-        option.explanation.ranking_source = ranking_source
     return Calculation(
-        status="options_ready" if ordered else "review_required" if pending_reasons else "no_options",
-        options=ordered,
+        status="options_ready" if options else "review_required" if pending_reasons else "no_options",
+        options=options,
         diagnostics=sorted(
             diagnostics.values(), key=lambda d: (diagnostic_order(d.code), d.exercise_iri or "", d.limitation_iri or ""),
         ),
-        reason_code=None if ordered else min(pending_reasons or exclusion_reasons, key=diagnostic_order),
+        reason_code=None if options else min(pending_reasons or exclusion_reasons, key=diagnostic_order),
     )
+
+
+def calculate_replacement(
+    context: PlanContext, base_sessions: list[PlanSession], session_index: int, position_index: int,
+    catalog: CatalogEvaluation, *, candidate_templates: dict[str, PlanTemplate] | None = None,
+) -> Calculation:
+    result = replacement_options(context, base_sessions, session_index, position_index, catalog,
+                                 candidate_templates=candidate_templates)
+    ordered, ranking_source = rank_replacements(
+        result.options, context, load_replacement_model() if result.options else None,
+    )
+    result.options = ordered[:3]
+    for option in result.options:
+        option.explanation.ranking_source = ranking_source
+    return result

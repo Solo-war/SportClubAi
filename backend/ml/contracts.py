@@ -6,8 +6,10 @@ from typing import Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.clock import calendar_days, club_tz
+from backend.plan_contract import PlanContext, PlanOption
 
 DATA_SOURCE = "synthetic_v1"
+REPLACEMENT_SCHEMA_VERSION = 3
 HISTORY_FEATURE_NAMES = (
     "visits_30d", "days_since_visit", "workouts_30d", "mean_rpe_30d", "high_fatigue_fraction_30d",
     "mean_rpe_30d_missing", "high_fatigue_fraction_30d_missing",
@@ -30,6 +32,19 @@ class ReplacementFeatures(BaseModel):
     candidate_minutes: int = Field(gt=0)
     max_minutes: int = Field(gt=0)
     is_cardio: int = Field(default=0, ge=0, le=1)
+
+
+def replacement_features(context: PlanContext, option: PlanOption) -> ReplacementFeatures:
+    preferred = context.answers.preferred_session_minutes
+    return ReplacementFeatures(
+        duration_distance=0 if preferred is None else sum(
+            abs(session.estimated_total_minutes - preferred) for session in option.sessions
+        ),
+        level_distance=option.explanation.template_level_distance,
+        candidate_minutes=option.replacement_candidate_minutes,
+        max_minutes=context.answers.max_session_minutes,
+        is_cardio=int(context.answers.goal_code == "cardio_endurance"),
+    )
 
 
 class Workout(Protocol):

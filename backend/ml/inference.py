@@ -5,6 +5,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from backend.ml.contracts import REPLACEMENT_SCHEMA_VERSION
+
 Model = dict[str, Any]
 
 
@@ -18,7 +20,7 @@ def load_model(path: Path, expected_kind: str) -> Model | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if (not isinstance(data, dict) or data.get("kind") != expected_kind
-                or data.get("schema_version") not in ((1, 2) if expected_kind == "replacement" else (1,))):
+                or data.get("schema_version") not in ((1, 2, REPLACEMENT_SCHEMA_VERSION) if expected_kind == "replacement" else (1,))):
             return None
         names = data.get("feature_names")
         if not isinstance(names, list) or not names or len(set(names)) != len(names) or not all(isinstance(n, str) and n for n in names):

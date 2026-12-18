@@ -6,7 +6,7 @@ import pytest
 
 from backend.plan_contract import (
     Candidate, CatalogEvaluation, EvaluateCandidatesRequest, Evidence, PlanAnswers, PlanContext, PlanPosition,
-    PlanSession, PlanTemplate, RepeatedPrescription, TrainingProfile,
+    PlanSession, PlanTemplate, RepeatedPrescription, TimedPrescription, TrainingProfile,
 )
 from backend.tests.publication_helpers import replace_catalog
 from backend.tests.test_plan_calculation import inputs
@@ -22,9 +22,9 @@ FEATURES = ["duration_distance", "level_distance", "candidate_minutes", "max_min
 
 def model_artifact(*, coef=None):
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "kind": "replacement",
-        "model_version": "test-replacement-v2",
+        "model_version": "test-replacement-v3",
         "data_source": "synthetic_v1",
         "trained_at": "2026-12-15T00:00:00Z",
         "feature_names": FEATURES,
@@ -371,3 +371,36 @@ with TemporaryDirectory() as directory, TestClient(app) as client:
         assert current["plan_version_id"] == draft["base_plan_version_id"]
     finally:
         replace_catalog(fixtures)
+
+
+def test_incompatible_replacement_v2_uses_fallback(replacement_case):
+    *_, path = replacement_case
+    path.write_text(json.dumps(model_artifact() | {"schema_version": 2, "model_version": "test-replacement-v2"}))
+
+    result = calculate(replacement_case)
+
+    assert exercise_order(result) == LEGACY_ORDER
+    assert all(option.explanation.ranking_source == "fallback" for option in result.options)
+
+
+@pytest.mark.parametrize("kind,preferred,distance", [
+    ("timed", 30, 16), ("reps", 30, 2), ("reps", None, 0),
+])
+def test_effective_distance_respects_rest_and_missing_preference(replacement_case, fixtures, kind, preferred, distance):
+    context, sessions, catalog, _ = replacement_case
+    context.answers.preferred_session_minutes = preferred
+    for session in sessions:
+        slot = session.positions[1]
+        if kind == "timed":
+            slot.prescription = TimedPrescription(kind="timed", sets=2, duration_seconds=300, rest_seconds=1200)
+        else:
+            slot.prescription = RepeatedPrescription(kind="reps", sets=2, reps=8, rest_seconds=1200)
+    template = PlanTemplate.model_validate(fixtures["templates"]["entries"][0])
+    result = calculate_replacement(context, sessions, 1, 1, catalog, candidate_templates={"near": template})
+    (option,) = result.options
+    from backend.ml.contracts import replacement_features
+
+    features = replacement_features(context, option)
+
+    assert features.duration_distance == distance
+    assert features.candidate_minutes == 22

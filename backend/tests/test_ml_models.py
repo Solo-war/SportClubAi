@@ -60,7 +60,7 @@ def test_training_exports_reproducible_models_and_metrics(tmp_path):
         a = load_model(first / f'{kind}.json', kind)
         b = load_model(second / f'{kind}.json', kind)
         assert a is not None and a == b
-        assert a["schema_version"] == (2 if kind == "replacement" else 1)
+        assert a["schema_version"] == (3 if kind == "replacement" else 1)
         assert a["model_version"] == f"{kind}-synthetic-v{a['schema_version']}"
         if kind == "replacement":
             assert a["feature_names"] == [

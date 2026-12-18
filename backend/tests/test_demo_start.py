@@ -144,7 +144,8 @@ def test_training_plan_source_is_internal(monkeypatch, configured, expected):
         assert response.json() == {"source": expected}
 
 
-def test_existing_legacy_replacement_model_is_preserved(tmp_path):
+@pytest.mark.parametrize("schema_version", [1, 2])
+def test_existing_legacy_replacement_model_is_preserved(tmp_path, schema_version):
     from datetime import UTC, datetime
     from backend.ml.train import train_models
     from backend.demo.init_demo import _ensure_models
@@ -153,10 +154,12 @@ def test_existing_legacy_replacement_model_is_preserved(tmp_path):
     train_models(tmp_path, seed=42, as_of=as_of, n_clients=100)
     path = tmp_path / 'replacement.json'
     model = json.loads(path.read_text())
-    model['schema_version'] = 1
-    model['model_version'] = 'replacement-synthetic-v1'
-    for key in ('feature_names', 'impute', 'mean', 'scale', 'coef'):
-        model[key] = model[key][:-1]
+    _ensure_models(tmp_path, as_of)
+    model['schema_version'] = schema_version
+    model['model_version'] = f'replacement-synthetic-v{schema_version}'
+    if schema_version == 1:
+        for key in ('feature_names', 'impute', 'mean', 'scale', 'coef'):
+            model[key] = model[key][:-1]
     path.write_text(json.dumps(model))
     before = path.read_bytes()
     _ensure_models(tmp_path, as_of)

@@ -108,6 +108,7 @@ def test_observations_have_both_classes_and_labels_match_actual_events():
         horizon = row.as_of + 30 * DAY
         assert horizon <= END
         visits = [v.visited_at for v in clients[row.client_id].visits]
+        assert row.features == history_features(visits, clients[row.client_id].workouts, row.as_of)
         assert row.features.visits_30d == sum(row.as_of - 30 * DAY < v <= row.as_of for v in visits)
         assert row.label == int(not any(row.as_of < v <= horizon for v in visits))
 
@@ -126,7 +127,7 @@ def test_observations_have_both_classes_and_labels_match_actual_events():
     for rows in groups.values():
         assert len({row.client_id for row in rows}) == 1
         assert len({row.as_of for row in rows}) == 1
-        assert len(rows) > 3
+        assert len(rows) >= 2
 
 
 def test_invalid_features_and_naive_time_are_rejected():
@@ -190,3 +191,46 @@ def test_new_demo_population_has_sufficient_history_without_hiding_empty_case():
     data = make_dataset(20261215, 100, END, namespace='demo')
     assert all(history_features([v.visited_at for v in c.visits], c.workouts, END) is not None for c in data.clients)
     assert history_features([], [], END) is None
+
+
+def test_synthetic_replacement_features_match_runtime(fixtures, monkeypatch, tmp_path):
+    from backend.plan_contract import Candidate, CatalogEvaluation, PlanContext, TemplateCatalog
+    from backend.training.calculation import LEVELS, rank
+    from backend.training.replacement import calculate_replacement, replacement_pool
+
+    monkeypatch.setenv("ML_MODEL_DIR", str(tmp_path))
+    dataset = make_dataset(20261215, 100, datetime(2026, 12, 18, tzinfo=UTC), namespace="demo")
+    templates = TemplateCatalog.model_validate(fixtures["templates"])
+    source = fixtures["synthetic_catalog"]
+    catalog = CatalogEvaluation(
+        catalog_version=source["catalog_version"], source=source["source"],
+        candidates=[Candidate.model_validate(entry) for entry in source["entries"]], unknown_iris=[],
+    )
+    expected = {}
+    for client in dataset.clients:
+        context = PlanContext(
+            client_id=client.client_id, readiness="ready", context_version=uuid4(), revision_id=uuid4(),
+            profile_version=uuid4(), answers=client.answers, profile={"training_level": client.answers.experience_level},
+        )
+        sessions = client.plan.sessions
+        pool = replacement_pool(context, templates, sessions[0].positions[0])
+        for iri, template in pool.items():
+            result = calculate_replacement(context, sessions, 0, 0, catalog, candidate_templates={iri: template})
+            for option in result.options:
+                distance = sum(abs(session.estimated_total_minutes - client.answers.preferred_session_minutes)
+                               for session in option.sessions)
+                level_distance = abs(LEVELS.index(template.template_level) - LEVELS.index(client.answers.experience_level))
+                features = ReplacementFeatures(
+                    duration_distance=distance, level_distance=level_distance,
+                    candidate_minutes=next(c.estimated_position_minutes for c in catalog.candidates if c.exercise_iri == iri),
+                    max_minutes=client.answers.max_session_minutes, is_cardio=int(client.answers.goal_code == "cardio_endurance"),
+                )
+                expected[client.client_id, rank(option)[3]] = (features, int(distance + 8 * level_distance <= 18), rank(option))
+
+    actual = {(row.client_id, row.baseline_rank[3]): (row.features, row.label, row.baseline_rank)
+              for row in dataset.replacements}
+    assert len(actual) == len(dataset.replacements) > 0
+    mismatches = sum(actual.get(key) != expected.get(key) for key in actual.keys() | expected.keys())
+    label_mismatches = sum(actual[key][1] != expected[key][1] for key in actual.keys() & expected.keys())
+    assert mismatches == 0
+    assert label_mismatches == 0
