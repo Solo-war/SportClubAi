@@ -14,6 +14,7 @@ from backend.common import ApiError, application, internal
 from backend.plan_contract import SYNTHETIC_CATALOG_SOURCE
 from backend.training.clients import check_session
 from backend.training.db import database
+from backend.training.imported_activity import router as imported_activity_router
 from backend.training.ml_features import HistoryFeaturesRequest, HistoryFeaturesResponse, get_history_features
 from backend.training.models import Plan, PlanVersion
 from backend.training.outbox_relay import run_outbox_relay
@@ -73,6 +74,7 @@ app.include_router(publication_router)
 app.include_router(current_router)
 app.include_router(staff_router)
 app.include_router(workouts_router)
+app.include_router(imported_activity_router)
 app.include_router(visits_router)
 
 
