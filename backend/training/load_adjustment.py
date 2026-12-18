@@ -12,6 +12,7 @@ from backend.plan_contract import (
     SYNTHETIC_CATALOG_SOURCE, CurrentPlan, Explanation, LoadAdjustmentDetails, LoadChange, PlanOption, PlanSession, Prescription,
     ValidationInputs,
 )
+from backend.training.calculation import estimate_position_minutes
 from backend.training.models import Plan, PlanOption as PlanOptionRow, PlanVersion
 from backend.training.replacement import level_distance
 from backend.training.validation import require_current_context, validate_with_review
@@ -158,7 +159,9 @@ def calculate_adjustment(
     for session, minutes in zip(sessions, validation.estimated_session_minutes, strict=True):
         session.estimated_total_minutes = minutes
         for position in session.positions:
-            position.estimated_position_minutes = estimates[position.exercise_iri]
+            position.estimated_position_minutes = estimate_position_minutes(
+                position.prescription, estimates[position.exercise_iri],
+            )
 
     source = db.get(PlanOptionRow, version.source_option_id)
     preferred = inputs.context.answers.preferred_session_minutes

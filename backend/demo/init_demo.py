@@ -14,10 +14,12 @@ import httpx
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 
+from backend.common import internal_headers
 from backend.demo.seed_ml_clients import Manifest
 from backend.ml.contracts import HISTORY_FEATURE_NAMES, ReplacementFeatures
 from backend.ml.inference import load_model
 from backend.ml.synthetic import make_dataset
+from backend.plan_contract import SYNTHETIC_CATALOG_SOURCE
 
 
 MANIFEST_PATH = Path("/demo-state/manifest.json")
@@ -136,6 +138,27 @@ def _ensure_models(directory: Path, as_of: datetime) -> None:
                 continue
 
 
+def _require_synthetic_sources() -> None:
+    if os.getenv("PLAN_CATALOG_SOURCE") != SYNTHETIC_CATALOG_SOURCE or os.getenv("OWL_EDUCATIONAL_PROFILE") == "1":
+        raise SystemExit("Для учебной загрузки требуется PLAN_CATALOG_SOURCE=synthetic без профиля OWL")
+    for service, path, headers, expected in (
+        ("Catalog", "/health/ready", {}, {"status": "ready", "source": SYNTHETIC_CATALOG_SOURCE}),
+        ("Training", "/internal/v1/training/plan-source", internal_headers(), {"source": SYNTHETIC_CATALOG_SOURCE}),
+    ):
+        try:
+            response = httpx.get(os.environ[f"{service.upper()}_URL"].rstrip("/") + path,
+                                 headers=headers, timeout=5, trust_env=False)
+            if service == "Training" and response.status_code in (401, 403):
+                raise SystemExit("Training отклонил SERVICE_KEY; проверьте настройки сервисов")
+            response.raise_for_status()
+            payload = response.json()
+            if isinstance(payload, dict) and all(payload.get(key) == value for key, value in expected.items()):
+                continue
+        except (httpx.HTTPError, httpx.InvalidURL, KeyError, ValueError):
+            pass
+        raise SystemExit(f"{service} не подтвердил готовность с источником synthetic")
+
+
 def main() -> None:
     if os.getenv("ML_DEMO_SEED") != "1":
         raise SystemExit("Требуется ML_DEMO_SEED=1 для учебной загрузки")
@@ -151,6 +174,8 @@ def main() -> None:
         raise SystemExit("SEED_COUNT и SEED_SEED должны быть целыми числами") from None
     if not 1 <= count <= 100:
         raise SystemExit("SEED_COUNT должен быть от 1 до 100")
+
+    _require_synthetic_sources()
 
     from backend.engagement.db import Session
     from backend.engagement.seed_ml_clients import check_campaigns
@@ -169,7 +194,6 @@ def main() -> None:
 
 def _check_service_models(service: str) -> None:
     if service == "training":
-        from backend.common import internal_headers
         from backend.training.ml_replacement import load_replacement_model
 
         endpoint = f"/internal/v1/clients/{UUID(int=0)}/active-plan-summary"

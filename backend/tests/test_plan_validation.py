@@ -38,3 +38,16 @@ def test_all_sessions_and_positions_are_checked(fixtures):
     check = validate_saved_plan(context, sessions, catalog)
     assert check.result == "not_eligible"
     assert "EQUIPMENT_UNAVAILABLE" in check.reason_codes
+
+
+def test_missing_catalog_duration_cannot_hide_a_timed_session_over_budget(fixtures):
+    context, templates, catalog = inputs(fixtures)
+    sessions = calculate_plan(context, templates, catalog).options[0].sessions
+    catalog.candidates[0].estimated_position_minutes = None
+    context.answers.max_session_minutes = 24
+
+    check = validate_saved_plan(context, sessions, catalog)
+
+    assert check.result == "not_eligible"
+    assert check.reason_codes == ["CATALOG_DATA_INCOMPLETE", "SESSION_TIME_LIMIT_EXCEEDED"]
+    assert check.estimated_session_minutes == [None, None]

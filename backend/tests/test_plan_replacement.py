@@ -33,7 +33,7 @@ def replacement(client, base, key="replace", *, item_id=None):
     )
 
 
-def test_replacement_preserves_every_other_position_and_the_selected_prescription(signed_in, base_plan):
+def test_replacement_preserves_every_other_position_and_the_selected_prescription(signed_in, base_plan, fixtures):
     response = replacement(signed_in, base_plan)
     assert response.status_code == 201, response.text
     result = response.json()
@@ -43,17 +43,18 @@ def test_replacement_preserves_every_other_position_and_the_selected_prescriptio
     assert result["status"] == "options_ready"
     assert len(result["options"]) == 3
     original, untouched = base_plan["sessions"]
+    display_names = {entry["exercise_iri"]: entry["display_name"] for entry in fixtures["synthetic_catalog"]["entries"]}
     for option in result["options"]:
         selected, remaining = option["sessions"]
         (position,) = selected["positions"]
         iri = position["exercise_iri"]
-        minutes = REPLACEMENT_MINUTES[iri]
+        minutes = max(22, REPLACEMENT_MINUTES[iri])
         assert selected["estimated_total_minutes"] == 3 + minutes
         assert selected["weekday"] == 2
         assert selected["overhead_minutes"] == 3
         assert position == {
             "exercise_iri": iri,
-            "display_name": "Учебная позиция B" if iri == LONG else f"Учебная замена на {minutes} минут",
+            "display_name": display_names[iri],
             "slot_focus": "lower_body_strength", "estimated_position_minutes": minutes,
             "prescription": original["positions"][0]["prescription"],
         }
@@ -210,7 +211,7 @@ def test_replacement_uses_current_catalog_durations_in_every_session(signed_in, 
         assert len(options) == 3
         for option in options:
             swapped, preserved = option["sessions"]
-            swapped_minutes = 3 + REPLACEMENT_MINUTES[swapped["positions"][0]["exercise_iri"]]
+            swapped_minutes = 3 + max(22, REPLACEMENT_MINUTES[swapped["positions"][0]["exercise_iri"]])
             assert swapped["estimated_total_minutes"] == swapped_minutes
             assert preserved["estimated_total_minutes"] == 29
             assert preserved["positions"][0]["estimated_position_minutes"] == 26

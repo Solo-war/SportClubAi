@@ -1,5 +1,7 @@
 from uuid import UUID
 
+import pytest
+
 from backend.plan_contract import CatalogEvaluation, PlanContext, TemplateCatalog
 from backend.training.calculation import calculate_plan, matching_templates
 
@@ -100,3 +102,42 @@ def test_unknown_mandatory_position_still_requires_time(fixtures):
     result = calculate_plan(context, templates.model_copy(update={"entries": [short]}), catalog)
     assert result.status == "no_options"
     assert result.reason_code == "SESSION_TIME_LIMIT_EXCEEDED"
+
+
+@pytest.mark.parametrize("rest_seconds", [120, 121])
+def test_timed_sets_and_rest_count_toward_the_session_limit(fixtures, rest_seconds):
+    context, templates, catalog = inputs(fixtures, max_session_minutes=25)
+    short = templates.entries[0]
+    templates.entries = [short]
+    prescription = short.session_template.slots[0].prescription
+    prescription.sets = 2
+    prescription.duration_seconds = 600
+    prescription.rest_seconds = rest_seconds
+    catalog.candidates[0].estimated_position_minutes = 2
+
+    result = calculate_plan(context, templates, catalog)
+
+    if rest_seconds == 120:
+        assert result.options[0].sessions[0].estimated_total_minutes == 25
+        assert result.options[0].sessions[0].positions[0].estimated_position_minutes == 22
+    else:
+        assert result.status == "no_options"
+        assert result.reason_code == "SESSION_TIME_LIMIT_EXCEEDED"
+
+
+def test_fractional_position_times_are_rounded_at_session_level(fixtures):
+    context, templates, catalog = inputs(fixtures, max_session_minutes=24)
+    short = templates.entries[0]
+    templates.entries = [short]
+    slot = short.session_template.slots[0]
+    slot.prescription.duration_seconds = 601
+    slot.prescription.rest_seconds = None
+    short.session_template.slots.append(slot.model_copy(deep=True))
+    short.session_template.slots[1].prescription.rest_seconds = 120
+    catalog.candidates[0].estimated_position_minutes = 2
+
+    result = calculate_plan(context, templates, catalog)
+
+    assert result.status == "options_ready"
+    assert result.options[0].sessions[0].estimated_total_minutes == 24
+    assert [position.estimated_position_minutes for position in result.options[0].sessions[0].positions] == [11, 11]

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from backend.catalog.client import references
 from backend.common import ApiError, application, internal
+from backend.plan_contract import SYNTHETIC_CATALOG_SOURCE
 from backend.training.clients import check_session
 from backend.training.db import database
 from backend.training.ml_features import HistoryFeaturesRequest, HistoryFeaturesResponse, get_history_features
@@ -36,8 +37,10 @@ class ActivePlanSummary(BaseModel):
 async def training_lifespan(application):
     application.state.templates = None
     application.state.template_error = None
+    synthetic = os.environ.get("PLAN_CATALOG_SOURCE") == SYNTHETIC_CATALOG_SOURCE
+    application.state.plan_catalog_source = SYNTHETIC_CATALOG_SOURCE if synthetic else "owl"
     try:
-        if os.environ.get("PLAN_CATALOG_SOURCE") == "synthetic":
+        if synthetic:
             application.state.templates = load_templates()
         else:
             template_iris = template_exercise_iris()
@@ -71,6 +74,12 @@ app.include_router(current_router)
 app.include_router(staff_router)
 app.include_router(workouts_router)
 app.include_router(visits_router)
+
+
+@app.get("/internal/v1/training/plan-source", dependencies=[Depends(internal)])
+def plan_source(request: Request):
+    runtime_templates(request.app)
+    return {"source": request.app.state.plan_catalog_source}
 
 
 @app.get("/api/v1/plans/form-options")

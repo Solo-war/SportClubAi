@@ -12,6 +12,138 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def test_source_check_reports_rejected_service_key(monkeypatch):
+    import httpx
+    from backend.demo import init_demo
+
+    monkeypatch.setenv("PLAN_CATALOG_SOURCE", "synthetic")
+    monkeypatch.setenv("CATALOG_URL", "http://catalog")
+    monkeypatch.setenv("TRAINING_URL", "http://training")
+    monkeypatch.setenv("SERVICE_KEY", "test-key")
+    monkeypatch.delenv("OWL_EDUCATIONAL_PROFILE", raising=False)
+
+    def get(url, **kwargs):
+        request = httpx.Request("GET", url)
+        if "catalog" in url:
+            return httpx.Response(200, json={"status": "ready", "source": "synthetic"}, request=request)
+        return httpx.Response(403, request=request)
+
+    monkeypatch.setattr(init_demo.httpx, "get", get)
+    with pytest.raises(SystemExit, match="SERVICE_KEY"):
+        init_demo._require_synthetic_sources()
+
+
+@pytest.mark.parametrize("replay", [False, True], ids=["fresh-db", "replay"])
+@pytest.mark.parametrize("source_issue", ["initializer-owl", "catalog-owl", "training-owl", "training-offline",
+                                          "invalid-catalog"])
+def test_initializer_checks_live_sources_before_writing(tmp_path, monkeypatch, fixtures, replay, source_issue):
+    from datetime import UTC, datetime
+
+    import httpx
+    from sqlalchemy import JSON, MetaData, create_engine, select
+    from sqlalchemy.dialects.postgresql import JSONB
+    from sqlalchemy.orm import sessionmaker
+
+    monkeypatch.setenv("DATABASE_URL", "sqlite://")
+    monkeypatch.setenv("ML_DEMO_SEED", "1")
+    monkeypatch.setenv("ML_DEMO_PASSWORD", uuid4().hex)
+    monkeypatch.setenv("SERVICE_KEY", uuid4().hex)
+    monkeypatch.setenv("SEED_COUNT", "1")
+    monkeypatch.setenv("SEED_SEED", "20261215")
+    monkeypatch.setenv("CATALOG_URL", "http://catalog")
+    monkeypatch.setenv("TRAINING_URL", "http://training")
+    monkeypatch.setenv("PLAN_CATALOG_SOURCE", "" if source_issue == "initializer-owl" else "synthetic")
+    monkeypatch.delenv("OWL_EDUCATIONAL_PROFILE", raising=False)
+
+    from backend.clients import db as clients_db
+    from backend.clients.auth import Client, StaffClientAccess
+    from backend.clients.input_provenance import InputProvenance
+    from backend.clients.questionnaire_models import Context, Profile, Revision
+    from backend.demo import init_demo
+    from backend.engagement import db as engagement_db
+    from backend.engagement.models import Campaign
+
+    engine = create_engine("sqlite://")
+    metadata = MetaData()
+    for model in (Client, StaffClientAccess, Context, Profile, Revision, InputProvenance):
+        table = model.__table__.to_metadata(metadata)
+        for column in table.columns:
+            if isinstance(column.type, JSONB):
+                column.type = JSON()
+    metadata.create_all(engine)
+    Campaign.__table__.create(engine)
+
+    session = sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(clients_db, "Session", session)
+    monkeypatch.setattr(engagement_db, "Session", session)
+    path = tmp_path / "manifest.json"
+    monkeypatch.setattr(init_demo, "MANIFEST_PATH", path)
+    if replay:
+        day = datetime(2026, 12, 15, tzinfo=UTC)
+        data = init_demo.make_dataset(20261215, 1, day, namespace="demo")
+        coach_id = uuid4()
+        with session.begin() as db:
+            db.add(Client(id=coach_id, username="coach", role="staff", password_hash="existing"))
+        init_demo.Manifest(seed=20261215, as_of=day, clients=data.clients, coach_id=coach_id).save(path)
+
+    def accounts():
+        with session() as db:
+            return db.execute(select(Client.id, Client.username, Client.password_hash)).all()
+
+    def service(request):
+        if request.url == "http://catalog/internal/v1/catalog/form-references":
+            return httpx.Response(200, json=fixtures["synthetic_catalog"]["form_references"])
+        if request.url == "http://catalog/health/ready":
+            if source_issue == "catalog-owl":
+                return httpx.Response(200, json={"status": "ready", "ontology_version": "v2.2",
+                                                 "catalog_version": "versioned-owl"})
+            if source_issue == "invalid-catalog":
+                return httpx.Response(200, json=[{"status": "ready", "source": "synthetic"}])
+            return httpx.Response(200, json={"status": "ready", "source": "synthetic"})
+        assert request.url == "http://training/internal/v1/training/plan-source"
+        assert request.headers["X-Service-Key"] == os.environ["SERVICE_KEY"]
+        if source_issue == "training-offline":
+            raise httpx.ConnectError("unavailable")
+        return httpx.Response(200, json={"source": "owl" if source_issue == "training-owl" else "synthetic"})
+
+    def stop_children(*args):
+        raise SystemExit("Training seed invoked with an invalid source")
+
+    before_accounts = accounts()
+    before_manifest = path.read_bytes() if replay else None
+    with httpx.Client(transport=httpx.MockTransport(service)) as client:
+        monkeypatch.setattr(init_demo.httpx, "get",
+                            lambda url, *, trust_env=False, **kwargs: client.get(url, **kwargs))
+        monkeypatch.setattr(init_demo, "_run", stop_children)
+        with pytest.raises(SystemExit) as result:
+            init_demo.main()
+
+    assert accounts() == before_accounts
+    assert (path.read_bytes() if path.exists() else None) == before_manifest
+    assert not path.with_suffix(".lock").exists()
+    assert "synthetic" in str(result.value)
+    engine.dispose()
+
+
+@pytest.mark.parametrize(("configured", "expected"), [("synthetic", "synthetic"), ("", "owl")])
+def test_training_plan_source_is_internal(monkeypatch, configured, expected):
+    from fastapi.testclient import TestClient
+
+    from backend.common import internal_headers
+    from backend.training.main import app
+
+    monkeypatch.setenv("SERVICE_KEY", uuid4().hex)
+    monkeypatch.setenv("PLAN_CATALOG_SOURCE", configured)
+    for name in ("OWL_EDUCATIONAL_PROFILE", "TRAINING_TEMPLATE_PATH", "ENGAGEMENT_URL"):
+        monkeypatch.delenv(name, raising=False)
+    with TestClient(app) as client:
+        url = "/internal/v1/training/plan-source"
+        assert client.get(url).status_code == 403
+        response = client.get(url, headers=internal_headers())
+        assert response.status_code == 200
+        assert response.json() == {"source": expected}
+
+
 def test_existing_legacy_replacement_model_is_preserved(tmp_path):
     from datetime import UTC, datetime
     from backend.ml.train import train_models

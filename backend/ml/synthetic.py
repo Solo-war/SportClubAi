@@ -91,21 +91,23 @@ def _ensure_recent_visits(client_id: UUID, weekdays: list[int], today, end, visi
     """Ensure two visits inside the last 80 local-calendar days, without inventing workouts."""
     lower_bound = window_start(end, 80)
     existing_times = {v.visited_at for v in visits}
+    existing_dates = {stamp.astimezone(tz).date() for stamp in existing_times}
     existing_ids = {v.id for v in visits}
-    recent = {stamp for stamp in existing_times if lower_bound < stamp <= end}
+    recent = {stamp.astimezone(tz).date() for stamp in existing_times if lower_bound < stamp <= end}
     for offset in range(80, -1, -1):
         if len(recent) >= 2:
             break
         target_date = today - timedelta(days=offset)
-        if target_date.isoweekday() not in weekdays:
+        if target_date.isoweekday() not in weekdays or target_date in existing_dates:
             continue
         stamp = datetime.combine(target_date, time(rng.randint(8, 20)), tz).astimezone(UTC)
         visit_id = uuid5(client_id, f"recent_visit/{offset}")
         if not lower_bound < stamp <= end or stamp in existing_times or visit_id in existing_ids:
             continue
         visits.append(SyntheticVisit(id=visit_id, visited_at=stamp))
-        recent.add(stamp)
+        recent.add(target_date)
         existing_times.add(stamp)
+        existing_dates.add(target_date)
         existing_ids.add(visit_id)
     if len(recent) < 2:
         raise ValueError("Cannot build two recent visits for the supplied schedule")

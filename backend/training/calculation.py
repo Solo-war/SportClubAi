@@ -2,7 +2,7 @@ from itertools import product
 
 from backend.plan_contract import (
     Calculation, Candidate, CatalogEvaluation, Diagnostic, Explanation, PlanAnswers,
-    PlanContext, PlanOption, PlanPosition, PlanSession, PlanTemplate, Slot, TemplateCatalog,
+    PlanContext, PlanOption, PlanPosition, PlanSession, PlanTemplate, Prescription, Slot, TemplateCatalog,
 )
 
 LEVELS = ("beginner", "intermediate", "experienced")
@@ -24,6 +24,19 @@ def matching_templates(context: PlanContext, templates: TemplateCatalog) -> list
 
 def position_diagnostic(context: PlanContext, slot: Slot, candidate: Candidate | None, iri: str):
     return candidate_diagnostic(context, slot.slot_focus, candidate, iri)
+
+
+def minimum_position_seconds(prescription: Prescription, estimated_minutes: int | None) -> int:
+    catalog_seconds = (estimated_minutes or 1) * 60
+    if prescription.kind == "timed":
+        work_seconds = prescription.sets * prescription.duration_seconds
+        rest_seconds = (prescription.sets - 1) * (prescription.rest_seconds or 0)
+        return max(catalog_seconds, work_seconds + rest_seconds)
+    return catalog_seconds
+
+
+def estimate_position_minutes(prescription: Prescription, estimated_minutes: int | None) -> int:
+    return (minimum_position_seconds(prescription, estimated_minutes) + 59) // 60
 
 
 def candidate_diagnostic(context: PlanContext, slot_focus: str, candidate: Candidate | None, iri: str):
@@ -107,14 +120,13 @@ def calculate_plan(context: PlanContext, templates: TemplateCatalog, catalog: Ca
             pools.append(pool)
 
         for combination in product(*pools):
-            # A position is at least one minute, including when its exact duration is missing.
-            minimum_total = template.session_template.overhead_minutes + sum(
-                (candidate.estimated_position_minutes if candidate else None) or 1
-                for _, candidate, _ in combination
-            )
             if any(diagnostic and diagnostic.status == "excluded" for _, _, diagnostic in combination):
                 continue
-            if minimum_total > context.answers.max_session_minutes:
+            total_seconds = template.session_template.overhead_minutes * 60 + sum(
+                minimum_position_seconds(slot.prescription, candidate.estimated_position_minutes if candidate else None)
+                for slot, (_, candidate, _) in zip(slots, combination, strict=True)
+            )
+            if total_seconds > context.answers.max_session_minutes * 60:
                 diagnostic = Diagnostic(exercise_iri=None, status="excluded", code="SESSION_TIME_LIMIT_EXCEEDED")
                 diagnostics[diagnostic.model_dump_json()] = diagnostic
                 continue
@@ -123,12 +135,16 @@ def calculate_plan(context: PlanContext, templates: TemplateCatalog, catalog: Ca
                 pending_reasons.update(reasons)
                 continue
             positions = [
-                PlanPosition(exercise_iri=iri, display_name=candidate.display_name, slot_focus=slot.slot_focus,
-                             estimated_position_minutes=candidate.estimated_position_minutes,
-                             prescription=slot.prescription)
+                PlanPosition(
+                    exercise_iri=iri, display_name=candidate.display_name, slot_focus=slot.slot_focus,
+                    estimated_position_minutes=estimate_position_minutes(
+                        slot.prescription, candidate.estimated_position_minutes,
+                    ),
+                    prescription=slot.prescription,
+                )
                 for slot, (iri, candidate, _) in zip(slots, combination, strict=True)
             ]
-            options.append(option_for(context, template, positions, minimum_total))
+            options.append(option_for(context, template, positions, (total_seconds + 59) // 60))
 
     unique = {}
     for option in sorted(options, key=rank):

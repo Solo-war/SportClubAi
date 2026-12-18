@@ -24,6 +24,14 @@ def test_deterministic_data_and_separate_populations():
         assert [v.visited_at for v in first.clients[0].visits] != [v.visited_at for v in other.clients[0].visits]
 
 
+def test_demo_visits_use_distinct_local_dates(monkeypatch):
+    monkeypatch.setenv("CLUB_TIMEZONE", "Asia/Novosibirsk")
+    clients = make_dataset(20261215, 100, datetime(2026, 12, 17, tzinfo=UTC), namespace="demo").clients
+    for client in clients:
+        dates = [visit.visited_at.astimezone(club_tz()).date() for visit in client.visits]
+        assert len(dates) == len(set(dates))
+
+
 def test_demo_clients_have_compatible_schedules_and_workouts(monkeypatch, fixtures):
     monkeypatch.setenv("DATABASE_URL", "sqlite://")
     from backend.clients import questionnaire
@@ -151,6 +159,20 @@ def test_synthetic_recent_history_adds_second_distinct_visit_without_fake_workou
     assert len({v.visited_at for v in recent}) >= 2
     assert len({v.id for v in visits}) == len(visits)
     assert workouts == []
+
+
+def test_synthetic_recent_visit_avoids_existing_local_date(monkeypatch):
+    from backend.ml.synthetic import SyntheticVisit, _ensure_recent_visits
+
+    monkeypatch.setenv("CLUB_TIMEZONE", "Europe/Berlin")
+    end = datetime(2026, 4, 1, tzinfo=UTC)
+    tz = club_tz()
+    day = end.astimezone(tz).date() - timedelta(days=80)
+    existing = datetime.combine(day, datetime.min.time().replace(hour=12), tz).astimezone(UTC)
+    visits = [SyntheticVisit(id=uuid4(), visited_at=existing)]
+    _ensure_recent_visits(uuid4(), [day.isoweekday()], end.astimezone(tz).date(), end, visits, [], Random(42), tz)
+    dates = [visit.visited_at.astimezone(tz).date() for visit in visits]
+    assert len(dates) == len(set(dates)) == 2
 
 
 def test_synthetic_boundary_visit_is_not_counted_as_recent(monkeypatch):

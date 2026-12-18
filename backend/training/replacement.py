@@ -8,7 +8,7 @@ from backend.plan_contract import (
     Calculation, CatalogEvaluation, Diagnostic, Explanation, PlanContext, PlanOption, PlanPosition,
     PlanSession, PlanTemplate, Slot, TemplateCatalog,
 )
-from backend.training.calculation import LEVELS, REASON_RANK, matching_templates, position_diagnostic
+from backend.training.calculation import LEVELS, REASON_RANK, estimate_position_minutes, matching_templates, position_diagnostic
 from backend.training.ml_replacement import load_replacement_model, rank_replacements
 from backend.training.models import Plan, PlanItem, PlanSessionRow, PlanVersion
 from backend.training.validation import validate_saved_plan
@@ -132,7 +132,9 @@ def calculate_replacement(
                 "estimated_total_minutes": minutes,
                 "positions": [
                     position.model_copy(update={
-                        "estimated_position_minutes": candidates[position.exercise_iri].estimated_position_minutes,
+                        "estimated_position_minutes": estimate_position_minutes(
+                            position.prescription, candidates[position.exercise_iri].estimated_position_minutes,
+                        ),
                     })
                     for position in session.positions
                 ],
@@ -144,7 +146,7 @@ def calculate_replacement(
         level = template.template_level if template else context.profile.training_level
         options.append(PlanOption(
             template_key=template.template_key if template else "replacement", template_level=level, sessions=sessions,
-            replacement_candidate_minutes=sessions[session_index].positions[position_index].estimated_position_minutes,
+            replacement_candidate_minutes=candidate.estimated_position_minutes,
             explanation=Explanation(
                 preferred_session_minutes=preferred,
                 total_preference_distance=None if preferred is None else sum(

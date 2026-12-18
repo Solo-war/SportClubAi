@@ -6,7 +6,7 @@
     "identity_policy": "Resolve fixture keys to application UUIDs in the harness",
     "time": "2026-12-09T12:00:00Z",
     "profile_rule_version": "profile-mvp-1",
-    "evaluation_policy_version": "plan-mvp-1",
+    "evaluation_policy_version": "plan-mvp-2",
     "real_club_usage": false,
     "api_contract": "PLAN_MVP_API_AND_DATA.md",
     "archive_context": "owl-2.2 with consolidated first-slice draft contract"
@@ -36,7 +36,7 @@
     }
   },
   "synthetic_catalog": {
-    "catalog_version": "demo-synthetic-3",
+    "catalog_version": "demo-synthetic-4",
     "source": "Synthetic test adapter data. These IRIs are not individuals in the canonical OWL file.",
     "entries": [
       {
@@ -69,7 +69,7 @@
       },
       {
         "exercise_iri": "urn:ai-trainer:fixture:exercise:replacement-compact",
-        "display_name": "Учебная замена на 19 минут",
+        "display_name": "Учебная компактная замена",
         "exercise_focus": "lower_body_strength",
         "estimated_position_minutes": 19,
         "required_equipment_ids": [],
@@ -83,7 +83,7 @@
       },
       {
         "exercise_iri": "urn:ai-trainer:fixture:exercise:replacement-medium",
-        "display_name": "Учебная замена на 25 минут",
+        "display_name": "Учебная стандартная замена",
         "exercise_focus": "lower_body_strength",
         "estimated_position_minutes": 25,
         "required_equipment_ids": [],
@@ -97,7 +97,7 @@
       },
       {
         "exercise_iri": "urn:ai-trainer:fixture:exercise:replacement-extended",
-        "display_name": "Учебная замена на 30 минут",
+        "display_name": "Учебная расширенная замена",
         "exercise_focus": "lower_body_strength",
         "estimated_position_minutes": 30,
         "required_equipment_ids": [],

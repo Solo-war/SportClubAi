@@ -9,7 +9,9 @@ from backend.plan_contract import (
     PlanSession, PlanTemplate, RepeatedPrescription, TrainingProfile,
 )
 from backend.tests.publication_helpers import replace_catalog
+from backend.tests.test_plan_calculation import inputs
 from backend.tests.test_plan_requests import PATH, complete, compose, generate
+from backend.training.calculation import calculate_plan
 from backend.training.replacement import calculate_replacement, replacement_pool
 
 GOAL = "lower_body_strength"
@@ -203,6 +205,35 @@ def test_replacement_without_current_limitation_evidence_requires_review(replace
     assert [(entry.exercise_iri, entry.status, entry.code) for entry in result.diagnostics] == [
         ("near", "needs_review", "LIMITATION_EVIDENCE_MISSING"),
     ]
+
+
+def test_compact_replacement_still_requires_time_for_the_original_timed_prescription(fixtures):
+    context, templates, catalog = inputs(fixtures)
+    options = calculate_plan(context, templates, catalog).options
+    short, long = options
+    sessions = [long.sessions[0], short.sessions[1]]
+    original = sessions[0].positions[0]
+    compact = "urn:ai-trainer:fixture:exercise:replacement-compact"
+    catalog.candidates.append(Candidate.model_validate(next(
+        candidate for candidate in fixtures["synthetic_catalog"]["entries"]
+        if candidate["exercise_iri"] == compact
+    )))
+    pool = {compact: templates.entries[0]}
+
+    context.answers.max_session_minutes = 25
+    result = calculate_replacement(context, sessions, 0, 0, catalog, candidate_templates=pool)
+
+    assert result.status == "no_options"
+    assert result.reason_code == "SESSION_TIME_LIMIT_EXCEEDED"
+
+    context.answers.max_session_minutes = 35
+    result = calculate_replacement(context, sessions, 0, 0, catalog, candidate_templates=pool)
+
+    (option,) = result.options
+    assert option.sessions[0].estimated_total_minutes == 35
+    assert option.sessions[0].positions[0].estimated_position_minutes == 31
+    assert option.sessions[0].positions[0].prescription == original.prescription
+    assert option.replacement_candidate_minutes == 19
 
 
 def test_model_uses_legacy_order_for_score_ties(replacement_case):

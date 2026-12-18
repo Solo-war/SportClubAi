@@ -202,6 +202,8 @@ services:
       context: .
       dockerfile: backend/Dockerfile
       target: ml-trainer
+    environment:
+      CLUB_TIMEZONE: ${CLUB_TIMEZONE:-Asia/Novosibirsk}
     volumes:
       - ml_models:/ml-models
   demo-init:
@@ -219,7 +221,8 @@ services:
       TRAINING_URL: http://training:8000
       ENGAGEMENT_URL: http://engagement:8000
       CATALOG_URL: http://catalog:8000
-      PLAN_CATALOG_SOURCE: synthetic
+      PLAN_CATALOG_SOURCE: ${PLAN_CATALOG_SOURCE:-}
+      CLUB_TIMEZONE: ${CLUB_TIMEZONE:-Asia/Novosibirsk}
       ML_MODEL_DIR: /ml-models
       OPENBLAS_NUM_THREADS: "1"
       OMP_NUM_THREADS: "1"

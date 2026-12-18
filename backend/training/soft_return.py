@@ -18,6 +18,7 @@ from backend.plan_contract import (
     SoftReturnDetails,
     ValidationInputs,
 )
+from backend.training.calculation import estimate_position_minutes
 from backend.training.mamdani import MAMDANI_MODEL_VERSION, evaluate_mamdani
 from backend.training.models import Plan, PlanOption as PlanOptionRow, PlanVersion
 from backend.training.replacement import level_distance
@@ -185,7 +186,9 @@ def calculate_soft_return(
     for session, minutes in zip(sessions, validation.estimated_session_minutes, strict=True):
         session.estimated_total_minutes = minutes
         for position in session.positions:
-            position.estimated_position_minutes = estimates[position.exercise_iri]
+            position.estimated_position_minutes = estimate_position_minutes(
+                position.prescription, estimates[position.exercise_iri],
+            )
 
     source = db.get(PlanOptionRow, version.source_option_id)
     template_key = source.template_key if source is not None else "soft_return"

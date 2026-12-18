@@ -8,12 +8,12 @@ from backend.plan_contract import (
     CatalogEvaluation, InputVersions, PlanContext, PlanSession, PlanValidation, Slot,
     ValidationInputs,
 )
-from backend.training.calculation import position_diagnostic
+from backend.training.calculation import minimum_position_seconds, position_diagnostic
 from backend.training.clients import fetch_plan_context
 from backend.training.review_evidence import apply_review_evidence
 from backend.training.templates import TemplateLoadError, load_template_version
 
-POLICY_VERSION = "plan-mvp-1"
+POLICY_VERSION = "plan-mvp-2"
 
 
 def load_validation_inputs(actor: UUID, sessions: list[PlanSession]) -> ValidationInputs:
@@ -61,7 +61,7 @@ def validate_saved_plan(context: PlanContext, sessions: list[PlanSession], catal
         reasons.add("INVALID_SCHEDULE")
 
     for session in sessions:
-        total = session.overhead_minutes
+        total_seconds = session.overhead_minutes * 60
         complete_duration = True
         for position in session.positions:
             if position.slot_focus != answers.goal_code:
@@ -75,12 +75,12 @@ def validate_saved_plan(context: PlanContext, sessions: list[PlanSession], catal
             minutes = candidate.estimated_position_minutes if candidate else None
             if minutes is None:
                 complete_duration = False
-            total += minutes or 1
+            total_seconds += minimum_position_seconds(position.prescription, minutes)
         if not session.positions:
             reasons.add("EMPTY_PLAN")
-        if total > answers.max_session_minutes:
+        if total_seconds > answers.max_session_minutes * 60:
             reasons.add("SESSION_TIME_LIMIT_EXCEEDED")
-        durations.append(total if complete_duration else None)
+        durations.append((total_seconds + 59) // 60 if complete_duration else None)
     if not sessions:
         reasons.add("EMPTY_PLAN")
     return PlanValidation(

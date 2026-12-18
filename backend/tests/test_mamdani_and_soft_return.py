@@ -177,6 +177,7 @@ def training_env(monkeypatch):
     ) -> tuple[UUID, UUID, UUID, UUID]:
         client_id = uuid4()
         from backend.training.templates import load_template_version
+        from backend.training.validation import POLICY_VERSION
 
         ctx = _default_context(client_id)
         input_versions = {
@@ -184,7 +185,7 @@ def training_env(monkeypatch):
             "profile_version": ctx["profile_version"],
             "catalog_version": state["catalog_version"],
             "template_version": load_template_version(),
-            "evaluation_policy_version": "plan-mvp-1",
+            "evaluation_policy_version": POLICY_VERSION,
         }
         with session_factory() as db:
             req = PlanRequest(
@@ -334,6 +335,27 @@ def test_mamdani_exact_anchor_rpe7_d10_and_monotonicity():
     for bad_rpe, bad_days in [(0, 5), (11, 5), (5, -1), (True, 5), (5, False)]:
         with pytest.raises(ValueError):
             evaluate_mamdani(rpe=bad_rpe, break_days=bad_days)
+
+
+def test_current_plan_requires_revalidation_after_the_duration_policy_changes(training_env, monkeypatch):
+    client, session_factory, state, as_actor, seed_active_plan, _ = training_env
+    monkeypatch.setattr("backend.training.current_plan.lock_client", lambda db, actor: None)
+    state["max_session_minutes"] = 25
+    client_id, _, version_id, _ = seed_active_plan(duration_seconds=900)
+    with session_factory() as db:
+        check = db.get(PlanExecutionCheck, version_id)
+        check.checked_input_versions = check.checked_input_versions | {"evaluation_policy_version": "plan-mvp-1"}
+        db.commit()
+    cookies = as_actor(client_id)
+
+    current = client.get("/api/v1/plans/current", headers=cookies).json()["current"]
+    assert current["blocked_reason"] == "REVALIDATION_REQUIRED"
+    assert current["execution_allowed"] is False
+
+    checked = client.post("/api/v1/plans/current/revalidate", headers=cookies, json={"plan_version_id": str(version_id)})
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["execution_allowed"] is False
+    assert checked.json()["reason_codes"] == ["SESSION_TIME_LIMIT_EXCEEDED"]
 
 
 @pytest.mark.parametrize("catalog_source", ["owl_v2_2", "synthetic"])
