@@ -141,8 +141,8 @@ def test_seed_100_replay_conflicts_and_no_notifications(isolated_compose):
         return seed("demo", "--seed", "20261215", "--count", "100")
 
     sql("engagement", """INSERT INTO campaigns
-        (id, name, status, channels, subject_template, body_template)
-        VALUES (gen_random_uuid(),'test','active','["inbox"]','subject','body')""")
+        (id, name, status, channels, subject_template, body_template, owner_id, scope)
+        VALUES (gen_random_uuid(),'test','active','["inbox"]','subject','body',gen_random_uuid(),'club')""")
     assert "кампан" in seed("demo", "--seed", "20261215", "--count", "100", fail=True).lower()
     assert sql("engagement", "SELECT status FROM campaigns") == "active"
     sql("engagement", "UPDATE campaigns SET status='paused'")
