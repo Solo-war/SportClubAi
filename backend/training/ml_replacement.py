@@ -4,8 +4,8 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from backend.ml.contracts import REPLACEMENT_SCHEMA_VERSION, ReplacementFeatures, replacement_features
-from backend.ml.inference import Model, load_model, score_replacement
+from backend.ml.contracts import replacement_features
+from backend.ml.inference import Model, load_active_model, score_replacement
 from backend.plan_contract import PlanContext, PlanOption
 from backend.training.calculation import rank
 
@@ -13,14 +13,7 @@ logger = logging.getLogger(__name__)
 
 
 def load_replacement_model() -> Model | None:
-    path = Path(os.getenv("ML_MODEL_DIR", "/ml-models")) / "replacement.json"
-    try:
-        model = load_model(path, "replacement")
-    except RecursionError:
-        return None
-    if model is not None and model["schema_version"] == REPLACEMENT_SCHEMA_VERSION and model["feature_names"] == list(ReplacementFeatures.model_fields):
-        return model
-    return None
+    return load_active_model(Path(os.getenv("ML_MODEL_DIR", "/ml-models")), "replacement")
 
 
 def rank_replacements(

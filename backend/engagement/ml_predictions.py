@@ -2,7 +2,6 @@
 import logging
 import os
 from datetime import datetime
-from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -11,8 +10,8 @@ import httpx
 from pydantic import AwareDatetime, BaseModel, Field
 
 from backend.common import internal_headers
-from backend.ml.contracts import DATA_SOURCE, HISTORY_FEATURE_NAMES, HistoryFeatures
-from backend.ml.inference import Model, load_model, predict_cluster, predict_risk
+from backend.ml.contracts import DATA_SOURCE, HistoryFeatures
+from backend.ml.inference import Model, load_active_models, predict_cluster, predict_risk
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 100
@@ -24,6 +23,7 @@ class PredictionResult(BaseModel):
     model_version: str | None
     as_of: AwareDatetime
     data_source: Literal["synthetic_v1"]
+    data_as_of: AwareDatetime | None = None
 
 
 class Prediction(BaseModel):
@@ -40,19 +40,6 @@ class _HistoryItem(BaseModel):
 class _HistoryBatch(BaseModel):
     as_of: AwareDatetime
     items: list[_HistoryItem] = Field(max_length=BATCH_SIZE)
-
-
-@lru_cache(maxsize=2)
-def _load(directory: Path, kind: str) -> Model | None:
-    try:
-        model = load_model(directory / f"{kind}.json", kind)
-    except RecursionError:
-        model = None
-    if model is not None and model["feature_names"] != list(HISTORY_FEATURE_NAMES):
-        model = None
-    if model is None:
-        logger.warning("model_unavailable kind=%s version=unknown", kind)
-    return model
 
 
 def _history(url: str, ids: list[UUID], as_of: datetime) -> dict[UUID, HistoryFeatures | None]:
@@ -85,7 +72,8 @@ def _predict(model: Model | None, features: HistoryFeatures, as_of: datetime) ->
             if isinstance(value, bool) or not 0 <= value <= 1:
                 raise ValueError("Invalid probability")
         return PredictionResult(
-            status="ready", value=value, model_version=version, as_of=as_of, data_source=DATA_SOURCE,
+            status="ready", value=value, model_version=version, as_of=as_of, data_source=model["data_source"],
+            data_as_of=model.get("data_as_of"),
         )
     except Exception as exc:
         # Never log exception messages, request bodies or feature values.
@@ -100,8 +88,11 @@ def predict_staff_batch(client_ids: list[UUID], as_of: datetime) -> dict[UUID, P
     if not client_ids or not url:
         return {}
     directory = Path(os.environ.get("ML_MODEL_DIR", "/ml-models"))
-    behavior = _load(directory, "behavior")
-    risk = _load(directory, "risk")
+    models = load_active_models(directory, ("behavior", "risk"))
+    for kind, model in models.items():
+        if model is None:
+            logger.warning("model_unavailable kind=%s version=unknown", kind)
+    behavior, risk = models["behavior"], models["risk"]
     predictions = {}
     for start in range(0, len(client_ids), BATCH_SIZE):
         ids = client_ids[start:start + BATCH_SIZE]

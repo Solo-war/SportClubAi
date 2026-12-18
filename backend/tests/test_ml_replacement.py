@@ -1,5 +1,6 @@
 import json
 from copy import deepcopy
+from datetime import datetime, UTC
 from uuid import uuid4
 
 import pytest
@@ -27,6 +28,7 @@ def model_artifact(*, coef=None):
         "model_version": "test-replacement-v3",
         "data_source": "synthetic_v1",
         "trained_at": "2026-12-15T00:00:00Z",
+        "data_as_of": "2026-12-14T00:00:00Z",
         "feature_names": FEATURES,
         "impute": [0, 0, 0, 0, 0],
         "mean": [0, 0, 0, 0, 0],
@@ -113,6 +115,9 @@ def test_model_ranks_all_admitted_replacements_before_the_limit(replacement_case
     assert sorted(scored) == [5, 17, 22, 25, 30]
     assert exercise_order(result) == ["long", "slightly-long", "near"]
     assert all(option.explanation.ranking_source == "ml" for option in result.options)
+    assert all(option.explanation.ml_model_version == "test-replacement-v3" for option in result.options)
+    assert all(option.explanation.ml_data_source == "synthetic_v1" for option in result.options)
+    assert all(option.explanation.ml_data_as_of == datetime(2026, 12, 14, tzinfo=UTC) for option in result.options)
     assert {(entry.exercise_iri, entry.code) for entry in result.diagnostics} == {
         ("contraindicated", "KNOWN_CONTRAINDICATION"),
         ("requires-equipment", "EQUIPMENT_UNAVAILABLE"),
@@ -339,12 +344,16 @@ with TemporaryDirectory() as directory, TestClient(app) as client:
     }
     draft = post(client, requests, "ml-replacement", payload)
     assert draft["options"][0]["explanation"]["ranking_source"] == "ml"
+    assert draft["options"][0]["explanation"]["ml_model_version"] == "test-replacement-v3"
+    assert draft["options"][0]["explanation"]["ml_data_source"] == "synthetic_v1"
+    assert draft["options"][0]["explanation"]["ml_data_as_of"] == "2026-12-14T00:00:00Z"
     assert "replacement_candidate_minutes" not in draft["options"][0]
     artifact.write_text("{")
     assert post(client, requests, "ml-replacement", payload, 200) == draft
     assert client.get(f"{requests}/{draft['request_id']}").json() == draft
     fresh = post(client, requests, "new-after-model-failure", payload)
     assert fresh["options"][0]["explanation"]["ranking_source"] == "fallback"
+    assert "ml_model_version" not in fresh["options"][0]["explanation"]
     print(json.dumps(draft))
 """
     draft = json.loads(compose(

@@ -1,11 +1,12 @@
 """Train demonstration models on independently generated synthetic observations."""
 import argparse
+import hashlib
 import json
-import math
 import os
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from uuid import uuid4
 
 import numpy as np
 from sklearn.cluster import KMeans
@@ -13,8 +14,8 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
 from backend.ml.evaluate import metrics_for
-from backend.ml.contracts import HISTORY_FEATURE_NAMES, REPLACEMENT_SCHEMA_VERSION, ReplacementFeatures
-from backend.ml.synthetic import make_dataset
+from backend.ml.contracts import HISTORY_FEATURE_NAMES, REPLACEMENT_SCHEMA_VERSION, ReplacementFeatures, model_version
+from backend.ml.synthetic import GENERATOR_VERSION, make_dataset
 
 HISTORY_FEATURES = list(HISTORY_FEATURE_NAMES)
 REPLACEMENT_FEATURES = list(ReplacementFeatures.model_fields)
@@ -40,7 +41,7 @@ def _prepare(rows, names, impute=None):
     return matrix, impute
 
 
-def _fit(kind, rows, names, as_of):
+def _fit(kind, rows, names, as_of, *, seed=42, generator_version=GENERATOR_VERSION):
     matrix, impute = _prepare(rows, names)
     scaler = StandardScaler().fit(matrix)
     scaled = scaler.transform(matrix)
@@ -55,8 +56,8 @@ def _fit(kind, rows, names, as_of):
     artifact = {
         "schema_version": schema_version, "kind": kind, "feature_names": names, "impute": impute,
         "mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist(),
-        "model_version": f"{kind}-synthetic-v{schema_version}", "data_source": "synthetic_v1",
-        "trained_at": as_of.isoformat(),
+        "data_source": "synthetic_v1", "trained_at": datetime.now(timezone.utc).isoformat(),
+        "data_as_of": as_of.astimezone(timezone.utc).isoformat(), "seed": seed, "generator_version": generator_version,
     }
     if kind == "behavior":
         artifact["centers"] = fitted.cluster_centers_.tolist()
@@ -66,10 +67,19 @@ def _fit(kind, rows, names, as_of):
         if kind == "replacement":
             artifact["synthetic_features"] = names
             artifact["synthetic_label"] = "duration_distance + 8 * level_distance <= 18"
+    artifact["model_version"] = model_version(artifact)
     return artifact, scaler, fitted
 
 
-def _atomic_json(path, content):
+def _sync_directory(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _atomic_json(path, content, *, exclusive=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
@@ -78,13 +88,18 @@ def _atomic_json(path, content):
             json.dump(content, stream, ensure_ascii=False, allow_nan=False, sort_keys=True)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        if exclusive:
+            os.link(temporary, path)
+        else:
+            os.replace(temporary, path)
+        _sync_directory(path.parent)
     finally:
         if temporary and os.path.exists(temporary):
             os.unlink(temporary)
 
 
-def train_models(output: Path, *, seed: int = 42, as_of: datetime | None = None, n_clients: int = 500) -> dict:
+def train_models(output: Path, *, seed: int = 42, as_of: datetime | None = None, n_clients: int = 500,
+                 initialize: bool = False) -> dict:
     as_of = as_of or datetime.now(timezone.utc)
     if as_of.utcoffset() is None:
         raise ValueError("as_of must be timezone aware")
@@ -97,8 +112,7 @@ def train_models(output: Path, *, seed: int = 42, as_of: datetime | None = None,
     artifacts = {}
     fitted = {}
     for kind, rows, names in (("behavior", train_history, HISTORY_FEATURES), ("risk", train_history, HISTORY_FEATURES), ("replacement", train_replacements, REPLACEMENT_FEATURES)):
-        artifacts[kind], scaler, model = _fit(kind, rows, names, as_of)
-        artifacts[kind]["generator_version"] = training.generator_version
+        artifacts[kind], scaler, model = _fit(kind, rows, names, as_of, seed=seed, generator_version=training.generator_version)
         fitted[kind] = (scaler, model)
     history_x, _ = _prepare(test_history, HISTORY_FEATURES, artifacts["risk"]["impute"])
     behavior_x, _ = _prepare(test_history, HISTORY_FEATURES, artifacts["behavior"]["impute"])
@@ -108,9 +122,21 @@ def train_models(output: Path, *, seed: int = 42, as_of: datetime | None = None,
     replacement_scores = fitted["replacement"][1].predict_proba(fitted["replacement"][0].transform(replacement_x))[:, 1]
     metrics = metrics_for(behavior_scaled, fitted["behavior"][1].predict(behavior_scaled), [r.label for r in test_history], risk_scores, test_replacements, replacement_scores)
     metrics["generator_version"] = training.generator_version
-    for kind, artifact in artifacts.items():
-        _atomic_json(output / f"{kind}.json", artifact)
-    _atomic_json(output / "metrics.json", metrics)
+    generation_id = uuid4().hex
+    generation = output / "generations" / generation_id
+    generation.mkdir(parents=True, exist_ok=False)
+    metrics.update(generation_id=generation_id, data_as_of=as_of.astimezone(timezone.utc).isoformat(), seed=seed,
+                   model_versions={kind: artifact["model_version"] for kind, artifact in artifacts.items()})
+    files = {f"{kind}.json": artifact for kind, artifact in artifacts.items()}
+    files["metrics.json"] = metrics
+    digests = {}
+    for name, content in files.items():
+        path = generation / name
+        _atomic_json(path, content)
+        digests[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    _sync_directory(generation.parent)
+    _atomic_json(output / "active.json", {"schema_version": 1, "generation_id": generation_id, "sha256": digests},
+                 exclusive=initialize)
     return metrics
 
 

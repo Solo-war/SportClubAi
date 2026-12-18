@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -176,10 +177,14 @@ def calculate_replacement(
 ) -> Calculation:
     result = replacement_options(context, base_sessions, session_index, position_index, catalog,
                                  candidate_templates=candidate_templates)
-    ordered, ranking_source = rank_replacements(
-        result.options, context, load_replacement_model() if result.options else None,
-    )
+    model = load_replacement_model() if result.options else None
+    ordered, ranking_source = rank_replacements(result.options, context, model)
     result.options = ordered[:3]
     for option in result.options:
         option.explanation.ranking_source = ranking_source
+        if ranking_source == "ml":
+            option.explanation.ml_model_version = model["model_version"]
+            option.explanation.ml_data_source = model["data_source"]
+            if model.get("data_as_of") is not None:
+                option.explanation.ml_data_as_of = datetime.fromisoformat(model["data_as_of"])
     return result

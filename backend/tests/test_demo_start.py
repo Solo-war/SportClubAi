@@ -152,9 +152,14 @@ def test_existing_legacy_replacement_model_is_preserved(tmp_path, schema_version
 
     as_of = datetime(2026, 12, 15, tzinfo=UTC)
     train_models(tmp_path, seed=42, as_of=as_of, n_clients=100)
-    path = tmp_path / 'replacement.json'
-    model = json.loads(path.read_text())
     _ensure_models(tmp_path, as_of)
+    generation = tmp_path / 'generations' / json.loads((tmp_path / 'active.json').read_text())['generation_id']
+    legacy = tmp_path / 'legacy'
+    legacy.mkdir()
+    for artifact in generation.glob('*.json'):
+        (legacy / artifact.name).write_bytes(artifact.read_bytes())
+    path = legacy / 'replacement.json'
+    model = json.loads(path.read_text())
     model['schema_version'] = schema_version
     model['model_version'] = f'replacement-synthetic-v{schema_version}'
     if schema_version == 1:
@@ -162,8 +167,9 @@ def test_existing_legacy_replacement_model_is_preserved(tmp_path, schema_version
             model[key] = model[key][:-1]
     path.write_text(json.dumps(model))
     before = path.read_bytes()
-    _ensure_models(tmp_path, as_of)
+    _ensure_models(legacy, as_of)
     assert path.read_bytes() == before
+    assert not (legacy / 'active.json').exists()
 
 
 @pytest.fixture
@@ -249,3 +255,25 @@ def test_start_reports_unavailable_models(compose_stub):
     result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
     assert calls() and calls()[-1][:3] == ["exec", "-T", "engagement"], result.stderr
     assert result.returncode != 0
+
+
+def test_replay_does_not_replace_existing_models(tmp_path):
+    from datetime import UTC, datetime, timedelta
+    from backend.ml.train import train_models
+    from backend.demo.init_demo import _ensure_models
+
+    as_of = datetime(2026, 12, 15, tzinfo=UTC)
+    train_models(tmp_path, seed=42, as_of=as_of, n_clients=100)
+    pointer = (tmp_path / 'active.json').read_bytes()
+    before = {path.relative_to(tmp_path): (path.read_bytes(), path.stat().st_ino)
+              for path in tmp_path.rglob('*.json')}
+    _ensure_models(tmp_path, as_of + timedelta(days=1))
+    assert (tmp_path / 'active.json').read_bytes() == pointer
+    assert {path.relative_to(tmp_path): (path.read_bytes(), path.stat().st_ino)
+            for path in tmp_path.rglob('*.json')} == before
+    risk = tmp_path / 'generations' / json.loads(pointer)['generation_id'] / 'risk.json'
+    risk.unlink()
+    with pytest.raises(SystemExit, match='недоступна'):
+        _ensure_models(tmp_path, as_of + timedelta(days=1))
+    assert not risk.exists()
+    assert (tmp_path / 'active.json').read_bytes() == pointer

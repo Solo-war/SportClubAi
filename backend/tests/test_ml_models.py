@@ -1,10 +1,11 @@
+import hashlib
 import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
 
-from backend.ml.inference import load_model, predict_cluster, predict_risk, score_replacement
+from backend.ml.inference import load_active_model, load_model, predict_cluster, predict_risk, score_replacement
 
 
 def artifact(kind):
@@ -57,12 +58,15 @@ def test_training_exports_reproducible_models_and_metrics(tmp_path):
     metrics = train_models(first, seed=42, as_of=as_of, n_clients=100)
     train_models(second, seed=42, as_of=as_of, n_clients=100)
     for kind in ('behavior', 'risk', 'replacement'):
-        a = load_model(first / f'{kind}.json', kind)
-        b = load_model(second / f'{kind}.json', kind)
-        assert a is not None and a == b
+        a = load_active_model(first, kind)
+        b = load_active_model(second, kind)
+        assert a is not None and b is not None
+        assert {k: v for k, v in a.items() if k != "trained_at"} == {k: v for k, v in b.items() if k != "trained_at"}
         assert a["schema_version"] == (3 if kind == "replacement" else 1)
         assert a["generator_version"] == "synthetic-generator-2"
-        assert a["model_version"] == f"{kind}-synthetic-v{a['schema_version']}"
+        assert a["model_version"].startswith(f"{kind}-synthetic-")
+        assert metrics["model_versions"][kind] == a["model_version"]
+        assert datetime.fromisoformat(a["data_as_of"]) == as_of
         if kind == "replacement":
             assert a["feature_names"] == [
                 "duration_distance", "level_distance", "candidate_minutes", "max_minutes", "is_cardio",
@@ -74,6 +78,13 @@ def test_training_exports_reproducible_models_and_metrics(tmp_path):
     assert 0 <= metrics['replacement_ndcg_at_3'] <= 1
     assert metrics['data_source'] == 'synthetic_v1'
     assert metrics['generator_version'] == 'synthetic-generator-2'
+    pointer = json.loads((first / "active.json").read_text())
+    assert pointer["generation_id"] == metrics["generation_id"]
+    generation = first / "generations" / pointer["generation_id"]
+    assert json.loads((generation / "metrics.json").read_text()) == metrics
+    assert pointer["sha256"] == {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                                  for path in generation.iterdir()}
+
 
 
 def test_exported_predictions_match_training_estimators(tmp_path):
@@ -104,3 +115,118 @@ def test_exported_predictions_match_training_estimators(tmp_path):
         expected = estimator.predict(scaled) if kind == 'behavior' else estimator.predict_proba(scaled)[:, 1]
         actual = [predict(loaded, row.features) for row in sample]
         assert np.allclose(expected, actual, atol=1e-6)
+
+
+def test_retrain_changes_model_version_when_coefficients_change(tmp_path):
+    from backend.ml.inference import load_active_model
+    from backend.ml.train import train_models
+
+    as_of = datetime(2026, 12, 15, tzinfo=timezone.utc)
+    train_models(tmp_path, seed=42, as_of=as_of, n_clients=100)
+    first = load_active_model(tmp_path, 'risk')
+    train_models(tmp_path, seed=42, as_of=as_of, n_clients=100)
+    repeat = load_active_model(tmp_path, 'risk')
+    assert repeat['model_version'] == first['model_version']
+    assert repeat['trained_at'] != first['trained_at']
+    assert repeat['data_as_of'] == first['data_as_of'] == as_of.isoformat()
+    train_models(tmp_path, seed=43, as_of=as_of, n_clients=100)
+    changed = load_active_model(tmp_path, 'risk')
+    assert changed['coef'] != first['coef']
+    assert changed['model_version'] != first['model_version']
+
+
+@pytest.mark.parametrize("failed_file", ["metrics.json", "active.json"])
+def test_atomic_generation_publish_keeps_previous_on_error(tmp_path, monkeypatch, failed_file):
+    from backend.ml import train
+    from backend.ml.inference import load_active_model
+
+    as_of = datetime(2026, 12, 15, tzinfo=timezone.utc)
+    train.train_models(tmp_path, seed=42, as_of=as_of, n_clients=100)
+    pointer = (tmp_path / 'active.json').read_bytes()
+    before = load_active_model(tmp_path, 'risk')
+    atomic_json = train._atomic_json
+
+    def fail_metrics(path, content, **kwargs):
+        if path.name == failed_file:
+            raise OSError('injected write failure')
+        return atomic_json(path, content, **kwargs)
+
+    monkeypatch.setattr(train, '_atomic_json', fail_metrics)
+    with pytest.raises(OSError, match='injected write failure'):
+        train.train_models(tmp_path, seed=43, as_of=as_of, n_clients=100)
+    assert (tmp_path / 'active.json').read_bytes() == pointer
+    assert load_active_model(tmp_path, 'risk') == before
+
+
+def test_model_reload_after_pointer_change(tmp_path):
+    from backend.ml.inference import load_active_model
+    from backend.ml.train import train_models
+
+    as_of = datetime(2026, 12, 15, tzinfo=timezone.utc)
+    train_models(tmp_path, seed=42, as_of=as_of, n_clients=100)
+    first = load_active_model(tmp_path, 'replacement')
+    first_pointer = (tmp_path / 'active.json').read_bytes()
+    train_models(tmp_path, seed=43, as_of=as_of, n_clients=100)
+    assert load_active_model(tmp_path, 'replacement')['model_version'] != first['model_version']
+    rollback = tmp_path / 'rollback.json'
+    rollback.write_bytes(first_pointer)
+    rollback.replace(tmp_path / 'active.json')
+    assert load_active_model(tmp_path, 'replacement') == first
+    generation = tmp_path / 'generations' / json.loads(first_pointer)['generation_id']
+    (generation / 'replacement.json').unlink()
+    assert load_active_model(tmp_path, 'replacement') is None
+    assert load_active_model(tmp_path, 'risk') is not None
+
+
+@pytest.mark.parametrize('schema_version', [1, 2])
+def test_legacy_replacement_fallback(tmp_path, schema_version):
+    from backend.ml.contracts import ReplacementFeatures
+    from backend.ml.inference import load_active_model
+
+    names = list(ReplacementFeatures.model_fields)
+    if schema_version == 1:
+        names = names[:-1]
+    path = tmp_path / 'replacement.json'
+    path.write_text(json.dumps({
+        **artifact('replacement'), 'schema_version': schema_version, 'feature_names': names,
+        **{field: [1] * len(names) for field in ('impute', 'mean', 'scale', 'coef')},
+    }))
+    assert load_model(path, 'replacement') is not None
+    assert load_active_model(tmp_path, 'replacement') is None
+
+
+@pytest.mark.parametrize("problem", ["traversal", "symlink", "oversized", "unexpected-field", "wrong-digest"])
+def test_active_loader_rejects_invalid_generation_artifacts(tmp_path, problem):
+    from backend.ml.contracts import model_version
+    from backend.ml.inference import MAX_ARTIFACT_BYTES
+    from backend.ml.train import train_models
+
+    train_models(tmp_path, seed=42, as_of=datetime(2026, 12, 15, tzinfo=timezone.utc), n_clients=100)
+    pointer_path = tmp_path / 'active.json'
+    pointer = json.loads(pointer_path.read_text())
+    generation = tmp_path / 'generations' / pointer['generation_id']
+    risk = generation / 'risk.json'
+    assert load_active_model(tmp_path, 'risk') is not None
+    if problem == 'traversal':
+        pointer['generation_id'] = '../' + pointer['generation_id']
+        generation.rename(tmp_path / generation.name)
+    elif problem == 'symlink':
+        destination = tmp_path / generation.name
+        generation.rename(destination)
+        generation.symlink_to(destination, target_is_directory=True)
+    elif problem == 'oversized':
+        risk.write_bytes(b' ' * (MAX_ARTIFACT_BYTES + 1))
+    elif problem == 'unexpected-field':
+        data = json.loads(risk.read_text()) | {'unexpected': 'extra'}
+        data['model_version'] = model_version(data)
+        risk.write_text(json.dumps(data))
+        pointer['sha256']['risk.json'] = hashlib.sha256(risk.read_bytes()).hexdigest()
+    else:
+        data = json.loads(risk.read_text())
+        data['trained_at'] = '2026-12-17T00:00:00+00:00'
+        risk.write_text(json.dumps(data))
+    pointer_path.write_text(json.dumps(pointer))
+    assert load_active_model(tmp_path, 'risk') is None
+    if problem not in ('traversal', 'symlink'):
+        assert load_active_model(tmp_path, 'behavior') is not None
+        assert load_active_model(tmp_path, 'replacement') is not None

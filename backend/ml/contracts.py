@@ -1,4 +1,6 @@
 """Input contracts shared by offline training and serving."""
+import hashlib
+import json
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
@@ -10,6 +12,7 @@ from backend.plan_contract import PlanContext, PlanOption
 
 DATA_SOURCE = "synthetic_v1"
 REPLACEMENT_SCHEMA_VERSION = 3
+MODEL_KINDS = ("behavior", "risk", "replacement")
 HISTORY_FEATURE_NAMES = (
     "visits_30d", "days_since_visit", "workouts_30d", "mean_rpe_30d", "high_fatigue_fraction_30d",
     "mean_rpe_30d_missing", "high_fatigue_fraction_30d_missing",
@@ -32,6 +35,12 @@ class ReplacementFeatures(BaseModel):
     candidate_minutes: int = Field(gt=0)
     max_minutes: int = Field(gt=0)
     is_cardio: int = Field(default=0, ge=0, le=1)
+
+
+def model_version(artifact: dict) -> str:
+    content = {key: value for key, value in artifact.items() if key not in {"trained_at", "model_version"}}
+    digest = hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    return f"{artifact['kind']}-synthetic-{digest[:16]}"
 
 
 def replacement_features(context: PlanContext, option: PlanOption) -> ReplacementFeatures:

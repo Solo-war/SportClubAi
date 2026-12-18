@@ -303,7 +303,10 @@ init_demo.main()
     assert manifest["as_of"] == "2026-12-14T00:00:00Z"
     assert manifest["ingested"] is True
     assert first_password not in manifest_json
-    artifacts = [f"/ml-models/{name}.json" for name in ("behavior", "risk", "replacement", "metrics")]
+    pointer_path = "/ml-models/active.json"
+    pointer = json.loads(read_state("cat", pointer_path))
+    generation = f"/ml-models/generations/{pointer['generation_id']}"
+    artifacts = [pointer_path, *[f"{generation}/{name}.json" for name in ("behavior", "risk", "replacement", "metrics")]]
     models_before = read_state("sha256sum", *artifacts)
     model_inodes = read_state("stat", "-c", "%i", *artifacts)
 
@@ -322,12 +325,61 @@ init_demo.main()
         assert read_state("cat", manifest_path) == manifest_json
         assert read_state("sha256sum", *artifacts) == models_before
 
+    # Manual training publishes a different complete generation; the previous one can be restored.
+    read_state("python", "-m", "backend.ml.train", "--output", "/ml-models", "--seed", "43", "--clients", "100")
+    replacement_pointer = json.loads(read_state("cat", pointer_path))
+    assert replacement_pointer["generation_id"] != pointer["generation_id"]
+    assert read_state("sha256sum", *artifacts[1:]) == "\n".join(models_before.splitlines()[1:])
+    read_state("python", "-c", """
+import json, os, sys
+from pathlib import Path
+root = Path('/ml-models')
+rollback = root / 'rollback.json'
+rollback.write_text(json.dumps(json.loads(sys.argv[1]), sort_keys=True))
+os.replace(rollback, root / 'active.json')
+""", json.dumps(pointer))
+    assert json.loads(read_state("cat", pointer_path)) == pointer
+
+    def prediction_status():
+        return json.loads(compose("exec", "-T", "engagement", "python", "-c", """
+import json
+from datetime import datetime
+from sqlalchemy import select
+from backend.engagement.db import Session
+from backend.engagement.models import ActivitySummary
+from backend.engagement.ml_predictions import predict_staff_batch
+with Session() as db:
+    ids = list(db.scalars(select(ActivitySummary.client_id)))
+results = predict_staff_batch(ids, datetime.fromisoformat('2026-12-14T00:00:00+00:00'))
+print(json.dumps([[p.cluster.status, p.risk.status] for p in results.values()]))
+"""))
+
+    assert ["ready", "ready"] in prediction_status()
+    risk = f"{generation}/risk.json"
+    read_state("cp", risk, risk + ".backup")
+    try:
+        read_state("python", "-c", "from pathlib import Path; import sys; Path(sys.argv[1]).write_text('{}')", risk)
+        status = prediction_status()
+        assert ["ready", "model_unavailable"] in status
+        assert all(risk_status != "ready" for _, risk_status in status)
+        assert "replacement-synthetic-" in compose("exec", "-T", "training", "python", "-m", "backend.demo.init_demo",
+                                                     "--check-models", "training")
+    finally:
+        read_state("mv", risk + ".backup", risk)
+    assert ["ready", "ready"] in prediction_status()
+
     # A previous installation can have a valid four-feature replacement model.
-    replacement_path = "/ml-models/replacement.json"
     read_state("python", "-c", """
 import json
+import shutil
 from pathlib import Path
-path = Path('/ml-models/replacement.json')
+root = Path('/ml-models')
+pointer = root / 'active.json'
+generation = root / 'generations' / json.loads(pointer.read_text())['generation_id']
+for artifact in generation.glob('*.json'):
+    shutil.copyfile(artifact, root / artifact.name)
+pointer.rename(root / 'saved-active.json')
+path = root / 'replacement.json'
 model = json.loads(path.read_text())
 assert model['schema_version'] == 3
 model.update(schema_version=1, model_version='replacement-synthetic-v1')
@@ -335,11 +387,13 @@ for field in ('feature_names', 'mean', 'scale', 'impute', 'coef'):
     model[field] = model[field][:4]
 path.write_text(json.dumps(model))
 """)
+    artifacts = [f"/ml-models/{name}.json" for name in ("behavior", "risk", "replacement", "metrics")]
     legacy_models = read_state("sha256sum", *artifacts)
-    assert legacy_models != models_before
+    model_inodes = read_state("stat", "-c", "%i", *artifacts)
     init(15)
     assert read_state("sha256sum", *artifacts) == legacy_models
     assert read_state("stat", "-c", "%i", *artifacts) == model_inodes
+    read_state("test", "!", "-e", pointer_path)
     assert "резервная сортировка" in compose("exec", "-T", "training", "python", "-m", "backend.demo.init_demo",
                                  "--check-models", "training")
     assert snapshot() == before

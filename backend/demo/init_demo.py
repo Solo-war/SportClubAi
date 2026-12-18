@@ -7,7 +7,6 @@ import sys
 from datetime import UTC, datetime, time
 from fcntl import LOCK_EX, flock
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
 
 import httpx
@@ -16,18 +15,13 @@ from sqlalchemy.exc import IntegrityError
 
 from backend.common import internal_headers
 from backend.demo.seed_ml_clients import Manifest
-from backend.ml.contracts import HISTORY_FEATURE_NAMES, REPLACEMENT_SCHEMA_VERSION, ReplacementFeatures
-from backend.ml.inference import load_model
+from backend.ml.contracts import MODEL_KINDS
+from backend.ml.inference import MODEL_FEATURES, load_active_models, load_model
 from backend.ml.synthetic import make_dataset
 from backend.plan_contract import SYNTHETIC_CATALOG_SOURCE
 
 
 MANIFEST_PATH = Path("/demo-state/manifest.json")
-MODEL_FEATURES = {
-    "behavior": list(HISTORY_FEATURE_NAMES),
-    "risk": list(HISTORY_FEATURE_NAMES),
-    "replacement": list(ReplacementFeatures.model_fields),
-}
 LEGACY_REPLACEMENT_FEATURES = ["duration_distance", "level_distance", "candidate_minutes", "max_minutes"]
 RECOVER_MANIFEST = "Восстановите подписанный манифест этого стенда из резервной копии."
 
@@ -108,41 +102,33 @@ def _legacy_replacement(model) -> bool:
     )
 
 
+def _existing_models(directory: Path, kinds: tuple[str, ...]) -> dict:
+    models = load_active_models(directory, kinds)
+    pointer = directory / "active.json"
+    if "replacement" in kinds and not pointer.exists() and not pointer.is_symlink() and models["replacement"] is None:
+        legacy = load_model(directory / "replacement.json", "replacement")
+        if _legacy_replacement(legacy):
+            models["replacement"] = legacy
+            print("Прежняя модель замен сохранена; используется резервная сортировка.")
+    return models
+
+
 def _ensure_models(directory: Path, as_of: datetime) -> None:
-    missing = []
-    for kind, features in MODEL_FEATURES.items():
-        path = directory / f"{kind}.json"
-        if not path.exists() and not path.is_symlink():
-            missing.append(path.name)
-            continue
+    existing = [directory / name for name in ("active.json", "generations", "metrics.json", *(f"{kind}.json" for kind in MODEL_KINDS))]
+    if not any(path.exists() or path.is_symlink() for path in existing):
+        from backend.ml.train import train_models
+
         try:
-            model = load_model(path, kind)
-        except RecursionError:
-            model = None
-        legacy = kind == "replacement" and _legacy_replacement(model)
-        if (model is None or (model["feature_names"] != features and not legacy)
-                or (kind == "replacement" and not legacy and model["schema_version"] != REPLACEMENT_SCHEMA_VERSION)):
+            train_models(directory, seed=42, as_of=as_of, n_clients=500, initialize=True)
+        except FileExistsError:
+            # A manual training run may have published while initial training was in progress.
+            pass
+
+    models = _existing_models(directory, MODEL_KINDS)
+    for kind, model in models.items():
+        if model is None:
             raise SystemExit(f"Модель {kind} недоступна. Восстановите её отдельной командой обучения.")
-        if legacy:
-            print("Сохранена прежняя модель замен; используется резервная сортировка.")
-
-    if not missing:
-        return
-
-    from backend.ml.train import train_models
-
-    directory.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=directory) as staging:
-        staging = Path(staging)
-        train_models(staging, seed=42, as_of=as_of, n_clients=500)
-        if len(missing) == len(MODEL_FEATURES):
-            missing.insert(0, "metrics.json")
-        for name in missing:
-            try:
-                os.link(staging / name, directory / name)
-            except FileExistsError:
-                # A manual training run may have published an artifact while this run was training.
-                continue
+        print(f"Модель {kind}: {model['model_version']}")
 
 
 def _require_synthetic_sources() -> None:
@@ -201,32 +187,24 @@ def main() -> None:
 
 def _check_service_models(service: str) -> None:
     if service == "training":
-        from backend.training.ml_replacement import load_replacement_model
-
         endpoint = f"/internal/v1/clients/{UUID(int=0)}/active-plan-summary"
         headers = internal_headers()
-        available = load_replacement_model() is not None
-        if not available:
-            legacy = load_model(Path(os.getenv("ML_MODEL_DIR", "/ml-models")) / "replacement.json", "replacement")
-            if _legacy_replacement(legacy):
-                available = True
-                print("Прежняя модель замен сохранена; используется резервная сортировка.")
+        kinds = ("replacement",)
     else:
-        from backend.engagement.ml_predictions import _load
-
         endpoint = "/health/ready"
         headers = {}
-        directory = Path(os.getenv("ML_MODEL_DIR", "/ml-models"))
-        available = all(_load(directory, kind) is not None for kind in ("behavior", "risk"))
+        kinds = ("behavior", "risk")
+    directory = Path(os.getenv("ML_MODEL_DIR", "/ml-models"))
+    models = _existing_models(directory, kinds)
 
     try:
         response = httpx.get(f"http://127.0.0.1:8000{endpoint}", headers=headers, timeout=5, trust_env=False)
         response.raise_for_status()
     except httpx.HTTPError:
         raise SystemExit(f"API сервиса {service} недоступен") from None
-    if not available:
+    if any(model is None for model in models.values()):
         raise SystemExit(f"Модели сервиса {service} недоступны")
-    print(f"Модели сервиса {service} доступны")
+    print(f"Модели сервиса {service}: " + ", ".join(model["model_version"] for model in models.values()))
 
 
 if __name__ == "__main__":

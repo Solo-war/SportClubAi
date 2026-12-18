@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 Level = Literal["beginner", "intermediate", "experienced"]
 ResultStatus = Literal["options_ready", "no_options", "review_required"]
@@ -141,6 +141,9 @@ class Explanation(BaseModel):
     total_preference_distance: NonNegative | None
     template_level_distance: NonNegative
     ranking_source: Literal["ml", "fallback"] | None = Field(default=None, exclude_if=lambda source: source is None)
+    ml_model_version: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    ml_data_source: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    ml_data_as_of: AwareDatetime | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PlanOption(BaseModel):

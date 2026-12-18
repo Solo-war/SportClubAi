@@ -19,14 +19,13 @@ FEATURES = {
 
 
 def test_incompatible_model_feature_schema_is_not_served(models):
-    from backend.engagement.ml_predictions import _load
+    from backend.ml.inference import load_active_model
 
     path = models / 'risk.json'
     data = json.loads(path.read_text())
     data.update(feature_names=['workouts_30d'], coef=[1], mean=[0], impute=[0], scale=[1])
     path.write_text(json.dumps(data))
-    _load.cache_clear()
-    assert _load(models, 'risk') is None
+    assert load_active_model(models, 'risk') is None
 
 
 @pytest.fixture
@@ -194,7 +193,6 @@ def test_invalid_risk_inference_preserves_cluster_and_logs_only_failure_metadata
     assert str(cid) not in caplog.text
 
 
-
 def test_history_batch_only_for_page(retention_api_client, history):
     from sqlalchemy import event
 
@@ -222,3 +220,24 @@ def test_history_batch_only_for_page(retention_api_client, history):
         'items': [], 'total': 1000, 'has_more': False,
     }
     assert len(requests) == 1
+
+
+def test_single_model_corruption_preserves_other_prediction(retention_api_client, history, models):
+    from backend.ml.inference import load_active_model
+    from backend.ml.train import train_models
+
+    client, _, as_actor = retention_api_client
+    train_models(models, seed=42, as_of=SAVED_AT, n_clients=100)
+    headers = as_actor(uuid4(), assigned_clients=[uuid4()])
+    prediction = client.get(PATH, headers=headers).json()['items'][0]['ml_prediction']
+    assert prediction['risk']['status'] == prediction['cluster']['status'] == 'ready'
+    assert datetime.fromisoformat(prediction['risk']['data_as_of']) == SAVED_AT
+    pointer = json.loads((models / 'active.json').read_text())
+    risk = models / 'generations' / pointer['generation_id'] / 'risk.json'
+    risk.write_text('{}')
+
+    prediction = client.get(PATH, headers=headers).json()['items'][0]['ml_prediction']
+    assert prediction['risk']['status'] == 'model_unavailable'
+    assert prediction['risk']['value'] is None
+    assert prediction['cluster']['status'] == 'ready'
+    assert load_active_model(models, 'replacement') is not None
