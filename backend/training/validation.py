@@ -13,7 +13,7 @@ from backend.training.clients import fetch_plan_context
 from backend.training.review_evidence import apply_review_evidence
 from backend.training.templates import TemplateLoadError, load_template_version
 
-POLICY_VERSION = "plan-mvp-2"
+POLICY_VERSION = "plan-mvp-3"
 
 
 def load_validation_inputs(actor: UUID, sessions: list[PlanSession]) -> ValidationInputs:

@@ -2,7 +2,7 @@ from uuid import UUID
 
 import pytest
 
-from backend.plan_contract import CatalogEvaluation, PlanContext, TemplateCatalog
+from backend.plan_contract import CatalogEvaluation, PlanContext, RepeatedPrescription, TemplateCatalog
 from backend.training.calculation import calculate_plan, matching_templates
 
 
@@ -141,3 +141,33 @@ def test_fractional_position_times_are_rounded_at_session_level(fixtures):
     assert result.status == "options_ready"
     assert result.options[0].sessions[0].estimated_total_minutes == 24
     assert [position.estimated_position_minutes for position in result.options[0].sessions[0].positions] == [11, 11]
+
+
+def test_reps_rest_exceeds_session_limit(fixtures):
+    context, templates, catalog = inputs(fixtures)
+    templates.entries = templates.entries[:1]
+    templates.entries[0].session_template.slots[0].prescription = RepeatedPrescription(
+        kind="reps", sets=5, reps=10, rest_seconds=600,
+    )
+
+    result = calculate_plan(context, templates, catalog)
+
+    assert result.status == "no_options"
+    assert result.reason_code == "SESSION_TIME_LIMIT_EXCEEDED"
+
+
+@pytest.mark.parametrize("rest_seconds,expected", [(1920, "options_ready"), (1921, "no_options")])
+def test_rest_inclusive_boundary(fixtures, rest_seconds, expected):
+    context, templates, catalog = inputs(fixtures)
+    templates.entries = templates.entries[:1]
+    templates.entries[0].session_template.slots[0].prescription = RepeatedPrescription(
+        kind="reps", sets=2, reps=10, rest_seconds=rest_seconds,
+    )
+
+    result = calculate_plan(context, templates, catalog)
+
+    assert result.status == expected
+    if result.options:
+        assert result.options[0].sessions[0].estimated_total_minutes == 35
+    else:
+        assert result.reason_code == "SESSION_TIME_LIMIT_EXCEEDED"

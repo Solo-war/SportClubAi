@@ -1,3 +1,4 @@
+from backend.plan_contract import RepeatedPrescription
 from backend.tests.test_plan_calculation import inputs
 from backend.training.calculation import calculate_plan
 from backend.training.validation import validate_saved_plan
@@ -51,3 +52,16 @@ def test_missing_catalog_duration_cannot_hide_a_timed_session_over_budget(fixtur
     assert check.result == "not_eligible"
     assert check.reason_codes == ["CATALOG_DATA_INCOMPLETE", "SESSION_TIME_LIMIT_EXCEEDED"]
     assert check.estimated_session_minutes == [None, None]
+
+
+def test_reps_rest_exceeds_session_limit(fixtures):
+    context, templates, catalog = inputs(fixtures)
+    sessions = calculate_plan(context, templates, catalog).options[0].sessions
+    for session in sessions:
+        session.positions[0].prescription = RepeatedPrescription(kind="reps", sets=5, reps=10, rest_seconds=600)
+
+    check = validate_saved_plan(context, sessions, catalog)
+
+    assert check.result == "not_eligible"
+    assert check.reason_codes == ["SESSION_TIME_LIMIT_EXCEEDED"]
+    assert check.estimated_session_minutes == [43, 43]

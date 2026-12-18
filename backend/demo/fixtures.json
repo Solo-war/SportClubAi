@@ -6,7 +6,7 @@
     "identity_policy": "Resolve fixture keys to application UUIDs in the harness",
     "time": "2026-12-09T12:00:00Z",
     "profile_rule_version": "profile-mvp-1",
-    "evaluation_policy_version": "plan-mvp-2",
+    "evaluation_policy_version": "plan-mvp-3",
     "real_club_usage": false,
     "api_contract": "PLAN_MVP_API_AND_DATA.md",
     "archive_context": "owl-2.2 with consolidated first-slice draft contract"

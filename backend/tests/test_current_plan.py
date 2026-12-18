@@ -121,3 +121,25 @@ def test_failed_check_never_permits_execution(signed_in, fixtures):
     assert check.json()["result"] == "not_eligible"
     assert check.json()["version_status"] == "active"
     assert signed_in.get(PATH).json()["current"]["execution_allowed"] is False
+
+
+def test_saved_reps_plan_revalidation_required(signed_in, fixtures):
+    result = published(signed_in, fixtures)
+    version = result["plan_version_id"]
+    # Recreate a plan and its previously passed execution check under the old policy.
+    sql(f"""update plan_items set prescription=jsonb_build_object('kind', 'reps', 'sets', 5, 'reps', 10, 'rest_seconds', 600)
+        where plan_session_id in (select id from plan_sessions where plan_version_id='{version}')""")
+    sql(f"""update plan_versions set input_versions=jsonb_set(input_versions,
+        '{{evaluation_policy_version}}', '"plan-mvp-2"') where id='{version}'""")
+    sql(f"""update plan_execution_checks set checked_input_versions=jsonb_set(checked_input_versions,
+        '{{evaluation_policy_version}}', '"plan-mvp-2"') where plan_version_id='{version}'""")
+
+    current = signed_in.get(PATH).json()["current"]
+    assert current["blocked_reason"] == "REVALIDATION_REQUIRED"
+    assert current["execution_allowed"] is False
+
+    check = revalidate(signed_in, version)
+    assert check.status_code == 200, check.text
+    assert check.json()["result"] == "not_eligible"
+    assert check.json()["reason_codes"] == ["SESSION_TIME_LIMIT_EXCEEDED"]
+    assert signed_in.get(PATH).json()["current"]["execution_allowed"] is False

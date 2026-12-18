@@ -28,11 +28,9 @@ def position_diagnostic(context: PlanContext, slot: Slot, candidate: Candidate |
 
 def minimum_position_seconds(prescription: Prescription, estimated_minutes: int | None) -> int:
     catalog_seconds = (estimated_minutes or 1) * 60
-    if prescription.kind == "timed":
-        work_seconds = prescription.sets * prescription.duration_seconds
-        rest_seconds = (prescription.sets - 1) * (prescription.rest_seconds or 0)
-        return max(catalog_seconds, work_seconds + rest_seconds)
-    return catalog_seconds
+    rest_seconds = (prescription.sets - 1) * (prescription.rest_seconds or 0)
+    work_seconds = prescription.sets * prescription.duration_seconds if prescription.kind == "timed" else 0
+    return max(catalog_seconds, work_seconds + rest_seconds)
 
 
 def estimate_position_minutes(prescription: Prescription, estimated_minutes: int | None) -> int:
