@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from './api/client.js'
 import { weekdays } from './profileLabels.js'
+import ImportedActivityPanel from './ImportedActivityPanel.vue'
 
 const router = useRouter()
 const sessions = ref([])
@@ -180,6 +181,7 @@ onMounted(() => { startedAt.value = localNow(); void loadSessions(); void loadWo
       <button v-if="workoutsMore" type="button" :disabled="workoutsPending" @click="loadWorkouts(false)">Загрузить ещё записи</button>
     </section>
     <p><RouterLink to="/app/plans/current">К текущему плану</RouterLink></p>
+    <ImportedActivityPanel />
   </main>
 </template>
 
