@@ -82,7 +82,12 @@ def form_references():
             raise ApiError(503, "CATALOG_UNAVAILABLE", "Несовместимые источники каталога")
         catalog = demo_data()["synthetic_catalog"]
         references = catalog["form_references"]
-        limitation_labels = {"http://www.example.org/sports-club-ai#KneeInjury": "Травма колена"}
+        limitation_labels = {
+            "http://www.example.org/sports-club-ai#KneeInjury": "Травма колена",
+            "http://www.example.org/sports-club-ai#Hypertension": "Гипертония",
+            "http://www.example.org/sports-club-ai#BackPain": "Боль в спине",
+        }
+        equipment_labels = {"synthetic_mat": "Учебный коврик", "synthetic_band": "Учебная лента"}
         return {
             "catalog_version": catalog["catalog_version"],
             "exercise_iris": [entry["exercise_iri"] for entry in catalog["entries"]],
@@ -90,7 +95,7 @@ def form_references():
             "equipment_ids": references["equipment_ids"],
             "limitations": [{"id": iri, "label": limitation_labels.get(iri, iri)}
                             for iri in references["limitation_iris"]],
-            "equipment": [{"id": item, "label": item} for item in references["equipment_ids"]],
+            "equipment": [{"id": item, "label": equipment_labels.get(item, item)} for item in references["equipment_ids"]],
         }
     ontology, supplement = _loaded_catalog()
     from backend.catalog.supplement import form_references as build_form_references

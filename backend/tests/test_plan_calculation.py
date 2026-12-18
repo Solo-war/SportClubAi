@@ -39,7 +39,9 @@ def test_s04_and_s19_diagnostics(fixtures):
     result = calculate_plan(*inputs(fixtures, max_session_minutes=20, preferred_session_minutes=None))
     assert result.status == "no_options"
     assert result.reason_code == "SESSION_TIME_LIMIT_EXCEEDED"
-    result = calculate_plan(*inputs(fixtures, sessions_per_week=1))
+    context, templates, catalog = inputs(fixtures, sessions_per_week=1)
+    templates.entries = [t for t in templates.entries if t.sessions_per_week != 1]
+    result = calculate_plan(context, templates, catalog)
     assert result.status == "no_options"
     assert result.reason_code == "NO_TEMPLATE_FOR_GOAL"
     assert result.diagnostics[0].exercise_iri is None

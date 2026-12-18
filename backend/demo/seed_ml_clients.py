@@ -16,6 +16,7 @@ from backend.ml.synthetic import SyntheticClient, make_dataset
 
 class Manifest(BaseModel):
     data_source: Literal["synthetic_v1"] = "synthetic_v1"
+    generator_version: str | None = None
     seed: int
     as_of: AwareDatetime
     clients: list[SyntheticClient] = Field(min_length=1, max_length=100)
@@ -29,6 +30,8 @@ class Manifest(BaseModel):
 
     def save(self, path: Path):
         data = self.model_dump(mode="json")
+        if self.generator_version is None:
+            data.pop("generator_version")
         data["signature"] = _signature(data)
         with NamedTemporaryFile("w", dir=path.parent, delete=False) as file:
             json.dump(data, file, ensure_ascii=False)
@@ -82,7 +85,7 @@ def main():
     else:
         as_of = datetime.combine(options.as_of or today, time.min, tzinfo=UTC)
         data = make_dataset(options.seed, options.count, as_of, namespace="demo")
-        manifest = Manifest(seed=options.seed, as_of=as_of, clients=data.clients)
+        manifest = Manifest(seed=options.seed, as_of=as_of, clients=data.clients, generator_version=data.generator_version)
     manifest.save(options.manifest)
     print(f"{manifest.data_source}, seed={manifest.seed}, as_of={manifest.as_of.isoformat()}, клиентов={len(manifest.clients)}")
 

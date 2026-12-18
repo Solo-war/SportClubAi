@@ -44,7 +44,11 @@ test('сохраняет анкету с целью кардио и открыв
   await expect(goal.getByRole('option', { name: 'Кардиовыносливость' })).toHaveCount(1)
   await goal.selectOption('cardio_endurance')
   await page.getByLabel('Тренировочный опыт').selectOption('beginner')
-  await page.getByLabel('Занятий в неделю').selectOption('2')
+  const frequency = page.getByLabel('Занятий в неделю')
+  for (const value of ['1', '2', '3']) {
+    await expect(frequency.locator(`option[value="${value}"]`)).toHaveCount(1)
+  }
+  await frequency.selectOption('2')
   await page.getByLabel('Вт', { exact: true }).check()
   await page.getByLabel('Пт', { exact: true }).check()
   await page.getByLabel('Максимум минут на занятие').fill('35')

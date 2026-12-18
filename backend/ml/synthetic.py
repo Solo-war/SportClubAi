@@ -21,6 +21,7 @@ from backend.training.replacement import replacement_options, replacement_pool
 
 DAY = timedelta(days=1)
 SNAPSHOT_DAYS = (90, 60, 30)
+GENERATOR_VERSION = "synthetic-generator-2"
 
 
 class SyntheticAnswers(PlanAnswers):
@@ -66,6 +67,7 @@ class ReplacementObservation(BaseModel):
 
 class SyntheticDataset(BaseModel):
     data_source: Literal["synthetic_v1"] = DATA_SOURCE
+    generator_version: Literal["synthetic-generator-2"] = GENERATOR_VERSION
     as_of: AwareDatetime
     clients: list[SyntheticClient]
     history: list[HistoryObservation]
@@ -156,15 +158,16 @@ def _events(client_id: UUID, weekdays: list[int], end: datetime):
 
 
 def _client(
-    client_id: UUID, as_of: datetime, template: PlanTemplate, exercise: Candidate, limitations: list[str],
+    client_id: UUID, as_of: datetime, template: PlanTemplate, exercises: dict[str, Candidate],
+    level: Level, equipment: list[str], limitations: list[str],
 ) -> tuple[SyntheticClient, PlanContext]:
     rng = Random(client_id.int)
     weekdays = sorted(rng.sample(range(1, 8), template.sessions_per_week))
     answers = SyntheticAnswers(
-        goal_code=template.goal_code, experience_level=rng.choice(LEVELS),
+        goal_code=template.goal_code, experience_level=level,
         sessions_per_week=template.sessions_per_week, available_weekdays=weekdays,
         preferred_session_minutes=rng.choice((20, 25, 30, 35)), max_session_minutes=rng.choice((35, 40, 45, 50)),
-        available_equipment_ids=[], limitations_status="declared" if limitations else "none_confirmed",
+        available_equipment_ids=equipment, limitations_status="declared" if limitations else "none_confirmed",
         limitation_iris=limitations,
     )
     context = PlanContext(
@@ -173,6 +176,10 @@ def _client(
         profile_version=uuid5(client_id, "profile"),
     )
     slot = template.session_template.slots[0]
+    exercise = rng.choice([
+        exercises[iri] for iri in slot.exercise_pool_iris
+        if set(exercises[iri].required_equipment_ids or []) <= set(equipment)
+    ])
     position = PlanPosition(
         exercise_iri=exercise.exercise_iri, display_name=exercise.display_name,
         slot_focus=slot.slot_focus, estimated_position_minutes=estimate_position_minutes(
@@ -221,13 +228,19 @@ def make_dataset(seed: int, n_clients: int, as_of: datetime, *, namespace: str =
         candidates=list(exercises.values()), unknown_iris=[],
     )
     clients, history, replacements = [], [], []
+    ordered_templates = templates.entries.copy()
+    Random(population.int).shuffle(ordered_templates)
+    mat, band = catalog["form_references"]["equipment_ids"]
+    equipment_groups = [[], [mat], [band], [mat, band]]
+    limitation_groups = [[], [], [], *[[iri] for iri in catalog["form_references"]["limitation_iris"]]]
     for index in range(n_clients):
         client_id = uuid5(population, str(index))
         rng = Random(uuid5(client_id, "plan").int)
-        template = rng.choice(templates.entries)
-        exercise = exercises[template.session_template.slots[0].exercise_pool_iris[0]]
-        limitations = catalog["form_references"]["limitation_iris"] if rng.random() < 0.25 else []
-        client, context = _client(client_id, as_of, template, exercise, limitations)
+        template = ordered_templates[index] if index < len(ordered_templates) else rng.choice(ordered_templates)
+        level = LEVELS[index] if index < len(LEVELS) else rng.choice(LEVELS)
+        equipment = equipment_groups[index] if index < len(equipment_groups) else rng.choice(equipment_groups)
+        limitations = limitation_groups[index] if index < len(limitation_groups) else rng.choice(limitation_groups)
+        client, context = _client(client_id, as_of, template, exercises, level, equipment, limitations)
         clients.append(client)
         history.extend(_history(client, as_of))
         request_time = as_of - rng.choice(SNAPSHOT_DAYS) * DAY

@@ -56,7 +56,8 @@ def _manifest(db, path: Path, seed: int, count: int) -> Manifest:
         return manifest
 
     as_of = datetime.combine(datetime.now(UTC).date(), time.min, tzinfo=UTC)
-    clients = make_dataset(seed, count, as_of, namespace="demo").clients
+    data = make_dataset(seed, count, as_of, namespace="demo")
+    clients = data.clients
     reserved_names = [f"ml-demo-{index:03d}" for index in range(1, 101)]
     occupied = db.scalar(select(Client.username).where(or_(
         Client.username.in_(reserved_names), Client.id.in_([client.client_id for client in clients]),
@@ -64,7 +65,7 @@ def _manifest(db, path: Path, seed: int, count: int) -> Manifest:
     if occupied is not None:
         name = f"Имя {occupied}" if occupied in reserved_names else "UUID клиента"
         raise SystemExit(f"{name} уже занято, манифест отсутствует. {RECOVER_MANIFEST}")
-    return Manifest(seed=seed, as_of=as_of, clients=clients)
+    return Manifest(seed=seed, as_of=as_of, clients=clients, generator_version=data.generator_version)
 
 
 def _initialize_clients(path: Path, seed: int, count: int, password: str) -> Manifest:

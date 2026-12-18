@@ -32,39 +32,65 @@ def test_demo_visits_use_distinct_local_dates(monkeypatch):
         assert len(dates) == len(set(dates))
 
 
-def test_demo_clients_have_compatible_schedules_and_workouts(monkeypatch, fixtures):
+def test_demo_population_diversity(monkeypatch, fixtures):
     monkeypatch.setenv("DATABASE_URL", "sqlite://")
     from backend.clients import questionnaire
 
     monkeypatch.setattr(questionnaire, "references", lambda: fixtures["synthetic_catalog"]["form_references"])
-    clients = make_dataset(20261215, 100, END, namespace="demo").clients
+    as_of = datetime(2026, 12, 18, tzinfo=UTC)
+    data = make_dataset(20261215, 100, as_of, namespace="demo")
+    assert data.generator_version == "synthetic-generator-2"
+    clients = data.clients
     assert len(clients) == len({client.client_id for client in clients}) == 100
     assert len({c.answers.experience_level for c in clients}) == 3
+    assert {c.answers.sessions_per_week for c in clients} == {1, 2, 3}
+    assert len({tuple(c.answers.available_weekdays) for c in clients}) >= 3
+    assert {e for c in clients for e in c.answers.available_equipment_ids} == {"synthetic_mat", "synthetic_band"}
+    assert any(not c.answers.available_equipment_ids for c in clients)
+    assert len({tuple(c.answers.limitation_iris) for c in clients}) >= 3
+    assert len({len(c.visits) for c in clients}) >= 3
+    assert any(w.rpe is None for c in clients for w in c.workouts)
     assert len({c.answers.preferred_session_minutes for c in clients}) > 1
     assert len({c.answers.limitations_status for c in clients}) == 2
     assert len({c.plan.template_key for c in clients}) > 1
     assert len({w.rpe for c in clients for w in c.workouts}) > 3
     assert {client.answers.goal_code for client in clients} == {"lower_body_strength", "cardio_endurance"}
-    exercises = {entry["exercise_iri"]: entry for entry in fixtures["synthetic_catalog"]["entries"]}
+    from backend.plan_contract import CatalogEvaluation, PlanContext, TemplateCatalog
+    from backend.training.validation import validate_saved_plan
+
+    source = fixtures["synthetic_catalog"]
+    exercises = {entry["exercise_iri"]: entry for entry in source["entries"]}
+    catalog = CatalogEvaluation(catalog_version=source["catalog_version"], source=source["source"],
+                                candidates=list(exercises.values()), unknown_iris=[])
+    templates = {t.template_key: t for t in TemplateCatalog.model_validate(fixtures["templates"]).entries}
     for client in clients:
         answers = client.answers
         questionnaire.validate_answers(answers.model_dump(), complete=True)
+        template = templates[client.plan.template_key]
+        assert (template.goal_code, template.sessions_per_week) == (answers.goal_code, answers.sessions_per_week)
+        context = PlanContext(client_id=client.client_id, readiness="ready", context_version=uuid4(),
+                              revision_id=uuid4(), profile_version=uuid4(), answers=answers,
+                              profile={"training_level": answers.experience_level})
+        validation = validate_saved_plan(context, client.plan.sessions, catalog)
+        assert validation.result == ("passed" if not answers.limitation_iris else "not_eligible")
         assert client.visits and client.workouts
         assert len(client.plan.sessions) == answers.sessions_per_week
         days = {s.weekday for s in client.plan.sessions}
         assert days <= set(answers.available_weekdays)
         assert all(s.estimated_total_minutes <= answers.max_session_minutes for s in client.plan.sessions)
         assert all(p.slot_focus == answers.goal_code for s in client.plan.sessions for p in s.positions)
+        assert all(set(exercises[p.exercise_iri]["required_equipment_ids"]) <= set(answers.available_equipment_ids)
+                   for session in client.plan.sessions for p in session.positions)
         assert all(
             exercises[p.exercise_iri]["exercise_focus"] == answers.goal_code
             for session in client.plan.sessions for p in session.positions
         )
         visits = [v.visited_at for v in client.visits]
-        assert visits == sorted(set(visits)) and visits[-1] <= END
+        assert visits == sorted(set(visits)) and visits[-1] <= as_of
         for workout in client.workouts:
             assert workout.weekday in days
             assert workout.started_at.astimezone(club_tz()).isoweekday() == workout.weekday
-            assert workout.started_at <= END
+            assert workout.started_at <= as_of
             assert any(visit <= workout.started_at < visit + timedelta(hours=1) for visit in visits)
 
 

@@ -1,4 +1,5 @@
 import httpx
+import pytest
 
 
 CARDIO = "cardio_endurance"
@@ -15,10 +16,27 @@ def test_form_options_s18(signed_in, fixtures):
     expected = next(case["expected"] for case in fixtures["scenarios"] if case["id"] == "S18")
     assert data["supported_goal_frequency_pairs"] == expected["supported_goal_frequency_pairs"]
     assert data["supported_goal_frequency_pairs"] == [
-        {"goal_code": CARDIO, "sessions_per_week": 2},
-        {"goal_code": "lower_body_strength", "sessions_per_week": 2},
+        {"goal_code": goal, "sessions_per_week": frequency}
+        for goal in (CARDIO, "lower_body_strength") for frequency in (1, 2, 3)
     ]
     assert expected["reference_contains_limitation_iri"] in {item["id"] for item in data["limitations"]}
+    assert {item["id"] for item in data["equipment"]} == {"synthetic_mat", "synthetic_band"}
+    assert len(data["limitations"]) >= 2
+
+
+@pytest.mark.parametrize("goal", ["lower_body_strength", CARDIO])
+@pytest.mark.parametrize("frequency", [1, 2, 3])
+def test_demo_training_schedule_1_2_3(signed_in, fixtures, goal, frequency):
+    from backend.tests.test_plan_requests import complete, generate
+
+    days = [1, 3, 5][:frequency]
+    complete(signed_in, fixtures, goal_code=goal, sessions_per_week=frequency, available_weekdays=days,
+             available_equipment_ids=["synthetic_mat", "synthetic_band"])
+    response = generate(signed_in)
+    assert response.status_code == 201
+    result = response.json()
+    assert result["status"] == "options_ready"
+    assert all([session["weekday"] for session in option["sessions"]] == days for option in result["options"])
 
 
 def test_synthetic_cardio_plans_require_evidence_for_declared_limitations(signed_in, fixtures):

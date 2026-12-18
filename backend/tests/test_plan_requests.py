@@ -183,11 +183,13 @@ def test_s07_retry_after_recovery(signed_in, fixtures):
     assert get_counts(result.json()["request_id"]) == [1, 0, 1]
 
 
-def test_s19_no_template(signed_in, fixtures):
+def test_s19_frequency_now_supported(signed_in, fixtures):
     complete(signed_in, fixtures, sessions_per_week=1)
     result = generate(signed_in)
     assert result.status_code == 201
-    assert result.json()["review"]["reason_code"] == "NO_TEMPLATE_FOR_GOAL"
+    assert result.json()["status"] == "options_ready"
+    # The no-template diagnostic is still covered by test_s04_and_s19_diagnostics,
+    # with a deliberately reduced template catalog.
 
 
 def test_foreign_read_404(signed_in, fixtures):

@@ -155,8 +155,8 @@ with patch("backend.catalog.main.demo_data", return_value=json.loads(sys.argv[2]
     fresh = generate(signed_in, "recalculate-legacy", **payload)
     assert fresh.status_code == 201, fresh.text
     replacement = fresh.json()
-    assert replacement["input_versions"]["catalog_version"] == "demo-synthetic-4"
-    assert replacement["input_versions"]["template_version"] == "demo-template-3"
+    assert replacement["input_versions"]["catalog_version"] == fixtures["synthetic_catalog"]["catalog_version"]
+    assert replacement["input_versions"]["template_version"] == fixtures["templates"]["template_version"]
     assert len(replacement["options"]) == 3
     accepted = accept_replacement(signed_in, published, replacement, "confirm-recalculated")
     assert accepted.status_code == 201, accepted.text

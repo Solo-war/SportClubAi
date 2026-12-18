@@ -30,6 +30,7 @@ def test_seed_reconstructs_manifest_for_same_utc_day(tmp_path):
         result = generate(path, "2025-01-01")
         assert result.returncode == 0, result.stderr
     assert (tmp_path / "a").read_bytes() == (tmp_path / "b").read_bytes()
+    assert json.loads((tmp_path / "a").read_text())["generator_version"] == "synthetic-generator-2"
     assert generate("a", "2025-01-02").returncode != 0
     assert generate("c", "9999-12-31").returncode != 0
     assert not (tmp_path / "c").exists()
@@ -56,6 +57,25 @@ def test_manifest_rejects_modified_identity_or_ack(tmp_path, monkeypatch):
         path.write_text(json.dumps(document))
         with pytest.raises(SystemExit):
             Manifest.load(path)
+
+
+def legacy_document():
+    return json.loads((Path(__file__).resolve().parents[2] / "tests/fixtures/ml-demo-v1-manifest.json").read_text())
+
+
+def test_seed_v1_manifest_replay_after_new_fixtures(tmp_path, monkeypatch):
+    from backend.demo.seed_ml_clients import Manifest, _signature
+
+    monkeypatch.setenv("SERVICE_KEY", uuid4().hex)
+    old = legacy_document()
+    path = tmp_path / "legacy.json"
+    path.write_text(json.dumps({**old, "signature": _signature(old)}))
+    manifest = Manifest.load(path)
+    assert manifest.generator_version is None
+    manifest.save(path)
+    saved = json.loads(path.read_text())
+    assert saved.pop("signature") == _signature(old)
+    assert saved == old
 
 
 @pytest.mark.parametrize("module", ["demo", "clients", "training", "engagement"])
@@ -168,11 +188,18 @@ def test_seed_100_replay_conflicts_and_no_notifications(isolated_compose):
         WHERE c.role='client' AND r.state='completed'""") == "100|100|3|2"
     assert sql("clients", """SELECT c.password_hash,r.answers->>'goal_code' FROM clients c
         JOIN questionnaire_revisions r ON r.client_id=c.id WHERE c.username='demo'""") == "demo-existing|existing"
+    manifest = json.loads(compose("exec", "-T", "clients", "cat", "/seed/demo.json"))
+    assert manifest["generator_version"] == "synthetic-generator-2"
+    answers = [client["answers"] for client in manifest["clients"]]
+    assert {a["sessions_per_week"] for a in answers} == {1, 2, 3}
+    assert len({tuple(a["limitation_iris"]) for a in answers}) >= 3
+    assert {e for a in answers for e in a["available_equipment_ids"]} == {"synthetic_mat", "synthetic_band"}
+    sessions = sum(a["sessions_per_week"] for a in answers)
     assert sql("training", """SELECT count(DISTINCT p.client_id), count(DISTINCT v.status),
         count(DISTINCT s.id) FROM plans p JOIN plan_versions v ON p.current_version_id=v.id
         JOIN plan_sessions s ON s.plan_version_id=v.id JOIN plan_items i ON i.plan_session_id=s.id
         JOIN plan_execution_checks chk ON chk.plan_version_id=v.id
-        WHERE (v.status='active')=(chk.result='passed')""") == "100|2|200"
+        WHERE (v.status='active')=(chk.result='passed')""") == f"100|2|{sessions}"
     assert sql("training", """SELECT count(DISTINCT w.rpe)>1 AND count(*)=(
         SELECT count(*) FROM workout_sessions) FROM workout_sessions w
         JOIN plan_sessions s ON s.id=w.plan_session_id AND s.plan_version_id=w.plan_version_id
@@ -187,6 +214,36 @@ def test_seed_100_replay_conflicts_and_no_notifications(isolated_compose):
     assert sql("engagement", "SELECT count(*) FROM delivery_attempts") == "0"
     assert sql("training", "SELECT client_id,max(visited_at) FROM visits GROUP BY client_id ORDER BY client_id") == sql(
         "engagement", "SELECT client_id,last_visited_at FROM activity_summaries ORDER BY client_id")
+
+
+@pytest.mark.skipif(os.getenv("RUN_ML_SEED_TEST") != "1", reason="requires disposable Compose project")
+def test_live_seed_legacy_manifest(isolated_compose):
+    compose = isolated_compose
+    old = legacy_document()
+    compose("exec", "-T", "engagement", "python", "-c", """
+import json, sys
+from pathlib import Path
+from backend.demo.seed_ml_clients import _signature
+old = json.loads(sys.argv[1])
+Path('/seed/demo.json').write_text(json.dumps({**old, 'signature': _signature(old)}))
+""", json.dumps(old))
+    compose("exec", "-T", "db", "psql", "-v", "ON_ERROR_STOP=1", "-U", "clients", "-d", "clients_db", "-c",
+            "INSERT INTO clients (id, username, role, password_hash) VALUES (gen_random_uuid(),'coach','staff','coach-existing')")
+    for _ in range(2):
+        for module, service, args in (
+            ("demo", "engagement", ["--count", "1"]), ("clients", "clients", []),
+            ("training", "training", []), ("engagement", "engagement", []), ("training", "training", ["--ack"]),
+        ):
+            compose("exec", "-T", "-e", "ML_DEMO_SEED=1", "-e", "ML_DEMO_PASSWORD", service, "python", "-m",
+                    f"backend.{module}.seed_ml_clients", "--manifest", "/seed/demo.json", *args)
+        saved = json.loads(compose("exec", "-T", "clients", "cat", "/seed/demo.json"))
+        assert saved["clients"] == old["clients"]
+        assert saved["as_of"] == old["as_of"] and saved["ingested"]
+        assert "generator_version" not in saved
+    assert compose("exec", "-T", "db", "psql", "-v", "ON_ERROR_STOP=1", "-U", "training", "-d", "training_db", "-Atc",
+                   "SELECT result, checked_input_versions->>'catalog_version' FROM plan_execution_checks") == "passed|demo-synthetic-5"
+    assert compose("exec", "-T", "db", "psql", "-v", "ON_ERROR_STOP=1", "-U", "training", "-d", "training_db", "-Atc",
+                   "SELECT count(*) FROM visits") == str(len(old["clients"][0]["visits"]))
 
 
 @pytest.mark.skipif(os.getenv("RUN_ML_SEED_TEST") != "1", reason="requires disposable Compose project")

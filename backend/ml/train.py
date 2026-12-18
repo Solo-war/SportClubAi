@@ -98,6 +98,7 @@ def train_models(output: Path, *, seed: int = 42, as_of: datetime | None = None,
     fitted = {}
     for kind, rows, names in (("behavior", train_history, HISTORY_FEATURES), ("risk", train_history, HISTORY_FEATURES), ("replacement", train_replacements, REPLACEMENT_FEATURES)):
         artifacts[kind], scaler, model = _fit(kind, rows, names, as_of)
+        artifacts[kind]["generator_version"] = training.generator_version
         fitted[kind] = (scaler, model)
     history_x, _ = _prepare(test_history, HISTORY_FEATURES, artifacts["risk"]["impute"])
     behavior_x, _ = _prepare(test_history, HISTORY_FEATURES, artifacts["behavior"]["impute"])
@@ -106,6 +107,7 @@ def train_models(output: Path, *, seed: int = 42, as_of: datetime | None = None,
     risk_scores = fitted["risk"][1].predict_proba(fitted["risk"][0].transform(history_x))[:, 1]
     replacement_scores = fitted["replacement"][1].predict_proba(fitted["replacement"][0].transform(replacement_x))[:, 1]
     metrics = metrics_for(behavior_scaled, fitted["behavior"][1].predict(behavior_scaled), [r.label for r in test_history], risk_scores, test_replacements, replacement_scores)
+    metrics["generator_version"] = training.generator_version
     for kind, artifact in artifacts.items():
         _atomic_json(output / f"{kind}.json", artifact)
     _atomic_json(output / "metrics.json", metrics)

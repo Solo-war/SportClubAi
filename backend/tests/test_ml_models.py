@@ -61,6 +61,7 @@ def test_training_exports_reproducible_models_and_metrics(tmp_path):
         b = load_model(second / f'{kind}.json', kind)
         assert a is not None and a == b
         assert a["schema_version"] == (3 if kind == "replacement" else 1)
+        assert a["generator_version"] == "synthetic-generator-2"
         assert a["model_version"] == f"{kind}-synthetic-v{a['schema_version']}"
         if kind == "replacement":
             assert a["feature_names"] == [
@@ -72,6 +73,7 @@ def test_training_exports_reproducible_models_and_metrics(tmp_path):
     assert 0 <= metrics['replacement_hit_at_3'] <= 1
     assert 0 <= metrics['replacement_ndcg_at_3'] <= 1
     assert metrics['data_source'] == 'synthetic_v1'
+    assert metrics['generator_version'] == 'synthetic-generator-2'
 
 
 def test_exported_predictions_match_training_estimators(tmp_path):
