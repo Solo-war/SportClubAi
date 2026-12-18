@@ -61,7 +61,7 @@ def check_staff_session(request: Request) -> StaffIdentity:
     return StaffIdentity(actor_id=_check_role_session(request, "staff"))
 
 
-def staff_client_details(request: Request) -> tuple[list[UUID], dict[UUID, str | None]]:
+def staff_client_metadata(request: Request) -> tuple[list[UUID], dict[UUID, str | None], dict[UUID, str]]:
     result = clients_call("/internal/v1/auth/staff/clients", cookies=_session_cookies(request))
     try:
         client_ids = result["client_ids"]
@@ -71,9 +71,18 @@ def staff_client_details(request: Request) -> tuple[list[UUID], dict[UUID, str |
         origins = result.get("client_origins", {})
         if not isinstance(origins, dict):
             raise TypeError("Expected client origins mapping")
-        return ids, {cid: origins.get(str(cid)) if origins.get(str(cid)) == "synthetic_v1" else None for cid in ids}
+        labels = result.get("client_labels", {})
+        if not isinstance(labels, dict):
+            raise TypeError("Expected client labels mapping")
+        return (ids, {cid: origins.get(str(cid)) if origins.get(str(cid)) == "synthetic_v1" else None for cid in ids},
+                {cid: labels[str(cid)] for cid in ids if isinstance(labels.get(str(cid)), str) and labels[str(cid)]})
     except (AttributeError, KeyError, TypeError, ValueError) as error:
         raise ApiError(503, "PROFILE_SERVICE_UNAVAILABLE", "Сервис клиентов временно недоступен") from error
+
+
+def staff_client_details(request: Request) -> tuple[list[UUID], dict[UUID, str | None]]:
+    ids, origins, _ = staff_client_metadata(request)
+    return ids, origins
 
 
 def staff_client_ids(request: Request) -> list[UUID]:

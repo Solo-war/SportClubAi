@@ -173,13 +173,16 @@ def test_internal_staff_origin_metadata_is_limited_to_assigned_clients(auth):
     connection = web.app.dependency_overrides[database]()
     db = next(connection)
     db.get(Client, assigned_id).data_origin = 'synthetic_v1'
+    db.get(Client, assigned_id).username = 'assigned-client'
     db.get(Client, foreign_id).data_origin = 'synthetic_v1'
+    db.get(Client, foreign_id).username = 'foreign-client'
     db.commit()
     connection.close()
     response = web.get(STAFF_CLIENTS, headers=SERVICE_HEADERS | cookie_header(token))
     assert response.status_code == 200
     assert response.json()['client_ids'] == [str(assigned_id)]
     assert response.json()['client_origins'] == {str(assigned_id): 'synthetic_v1'}
+    assert response.json()['client_labels'] == {str(assigned_id): 'assigned-client'}
 
 
 def test_staff_transport_reports_unavailable_profile_service(auth, monkeypatch):

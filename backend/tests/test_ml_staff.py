@@ -71,25 +71,28 @@ def history(monkeypatch, models):
 
 
 @pytest.mark.parametrize("count, batches", [(100, [100]), (101, [100, 1])])
-def test_one_history_call_per_100_unique_assigned_clients(retention_api_client, history, count, batches):
+def test_one_history_call_per_page_of_unique_assigned_clients(retention_api_client, history, count, batches):
     client, _, as_actor = retention_api_client
     requests, items = history
-    ids = [uuid4() for _ in range(count)]
+    ids = sorted(uuid4() for _ in range(count))
     items[str(ids[0])] = {"status": "insufficient_history", "features": None}
     assert client.get(PATH).status_code == 401
     assert client.get(PATH, headers=as_actor(uuid4(), role="client")).status_code == 403
-    assert client.get(PATH, headers=as_actor(uuid4())).json() == {"items": []}
+    assert client.get(PATH, headers=as_actor(uuid4())).json() == {"items": [], "total": 0, "has_more": False}
     assert not requests
 
     headers = as_actor(uuid4(), assigned_clients=[*ids, ids[0]])
-    response = client.get(PATH, params={"client_id": str(uuid4())}, headers=headers)
-    assert response.status_code == 200
+    rows = {}
+    for offset in range(0, count, 100):
+        response = client.get(PATH, params={"limit": 100, "offset": offset}, headers=headers)
+        assert response.status_code == 200
+        page = response.json()
+        assert page["total"] == count and page["has_more"] == (offset + 100 < count)
+        rows.update({row["client_id"]: row for row in page["items"]})
     assert [len(body["client_ids"]) for body in requests] == batches
     assert [cid for body in requests for cid in body["client_ids"]] == list(map(str, ids))
-    as_of = datetime.fromisoformat(requests[0]["as_of"])
-    assert as_of.tzinfo == UTC
-    assert all(datetime.fromisoformat(body["as_of"]) == as_of for body in requests)
-    rows = {row["client_id"]: row for row in response.json()["items"]}
+    snapshots = {cid: datetime.fromisoformat(body["as_of"]) for body in requests for cid in body["client_ids"]}
+    assert all(as_of.tzinfo == UTC for as_of in snapshots.values())
     assert set(rows) == set(map(str, ids))
     for result in rows[str(ids[0])]["ml_prediction"].values():
         assert result["status"] == "insufficient_history"
@@ -102,7 +105,7 @@ def test_one_history_call_per_100_unique_assigned_clients(retention_api_client, 
             assert result["value"] == value
             assert result["model_version"] == version
             assert result["data_source"] == "synthetic_v1"
-            assert datetime.fromisoformat(result["as_of"]) == as_of
+            assert datetime.fromisoformat(result["as_of"]) == snapshots[str(cid)]
         assert rows[str(cid)]["risk_score"] is None
 
 
@@ -189,3 +192,33 @@ def test_invalid_risk_inference_preserves_cluster_and_logs_only_failure_metadata
     assert prediction["cluster"]["status"] == "ready"
     assert "risk-test" in caplog.text
     assert str(cid) not in caplog.text
+
+
+
+def test_history_batch_only_for_page(retention_api_client, history):
+    from sqlalchemy import event
+
+    client, factory, as_actor = retention_api_client
+    requests, _ = history
+    ids = sorted(uuid4() for _ in range(1000))
+    headers = as_actor(uuid4(), assigned_clients=list(reversed(ids)))
+    preference_calls = []
+    engine = factory.kw['bind']
+    def observe(conn, cursor, statement, params, context, many):
+        if 'FROM delivery_preferences' in statement:
+            preference_calls.append(params)
+    event.listen(engine, 'before_cursor_execute', observe)
+    try:
+        response = client.get(PATH, params={'limit': 50, 'offset': 100}, headers=headers)
+    finally:
+        event.remove(engine, 'before_cursor_execute', observe)
+    assert len(preference_calls) == 1 and len(preference_calls[0]) == 50
+    assert response.status_code == 200
+    result = response.json()
+    assert result['total'] == 1000 and result['has_more'] is True
+    assert [row['client_id'] for row in result['items']] == list(map(str, ids[100:150]))
+    assert len(requests) == 1 and requests[0]['client_ids'] == list(map(str, ids[100:150]))
+    assert client.get(PATH, params={'offset': 1000}, headers=headers).json() == {
+        'items': [], 'total': 1000, 'has_more': False,
+    }
+    assert len(requests) == 1

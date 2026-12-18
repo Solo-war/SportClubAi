@@ -186,7 +186,7 @@ def test_slice35_retention_intelligence_and_soft_return_live(fixtures):
     ):
         # 1. Newly assigned client appears in GET /api/v1/staff/engagement/clients with no_visits_yet
         assert client_web.get("/api/v1/staff/engagement/clients").status_code == 403
-        assert outsider_web.get("/api/v1/staff/engagement/clients").json() == {"items": []}
+        assert outsider_web.get("/api/v1/staff/engagement/clients").json() == {"items": [], "total": 0, "has_more": False}
 
         initial_row = _staff_client_row(staff_web, client_id)
         assert initial_row is not None

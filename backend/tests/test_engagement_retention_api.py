@@ -42,6 +42,7 @@ def retention_api_client(monkeypatch):
 
     sessions: dict[str, tuple[UUID, str]] = {}
     staff_assignments: dict[UUID, list[UUID]] = {}
+    staff_labels: dict[UUID, dict[str, str]] = {}
 
     def _mock_clients_get(url, headers=None, cookies=None, timeout=None):
         assert headers == {"X-Service-Key": "test-service-key"}
@@ -60,7 +61,8 @@ def retention_api_client(monkeypatch):
                 return httpx.Response(403, json={"error": "forbidden"}, request=httpx.Request("GET", url))
             return httpx.Response(
                 200,
-                json={"client_ids": [str(cid) for cid in staff_assignments.get(actor_id, [])]},
+                json={"client_ids": [str(cid) for cid in staff_assignments.get(actor_id, [])]}
+                | ({"client_labels": staff_labels[actor_id]} if actor_id in staff_labels else {}),
                 request=httpx.Request("GET", url),
             )
         raise AssertionError(f"Unexpected Clients URL: {url}")
@@ -74,11 +76,14 @@ def retention_api_client(monkeypatch):
     engagement_app.dependency_overrides[engagement_db.database] = _override_db
     client = TestClient(engagement_app)
 
-    def _as_actor(actor_id: UUID, role: str = "staff", assigned_clients: list[UUID] | None = None) -> dict[str, str]:
+    def _as_actor(actor_id: UUID, role: str = "staff", assigned_clients: list[UUID] | None = None,
+                  labels: dict[str, str] | None = None) -> dict[str, str]:
         token = f"tok-{uuid4()}"
         sessions[token] = (actor_id, role)
         if role == "staff":
             staff_assignments[actor_id] = list(assigned_clients or [])
+            if labels is not None:
+                staff_labels[actor_id] = labels
         return {"Cookie": f"{COOKIE}={token}"}
 
     try:
@@ -312,7 +317,7 @@ def test_retention_endpoints_enforce_staff_role_and_assignment_scoping(retention
 
     empty_res = client.get("/api/v1/staff/engagement/clients", headers=staff_b_headers)
     assert empty_res.status_code == 200
-    assert empty_res.json() == {"items": []}
+    assert empty_res.json() == {"items": [], "total": 0, "has_more": False}
 
 
 def test_staff_risk_prior_and_bayesian_update_endpoint_blocks_duplicate_signal(retention_api_client):
@@ -685,3 +690,45 @@ def test_recommend_strategy_and_decision_history_endpoints(retention_api_client)
     assert len(silent_hist.json()["items"]) == 1
     assert silent_hist.json()["items"][0]["recommended_strategy"] is None
     assert len(silent_hist.json()["items"][0]["excluded"]) == 4
+
+
+
+def test_retention_pagination_stable_authorized(retention_api_client, monkeypatch):
+    web, factory, as_actor = retention_api_client
+    visited = sorted([uuid4() for _ in range(100)])
+    no_visit, foreign = uuid4(), uuid4()
+    now = datetime.now(timezone.utc)
+    with factory.begin() as db:
+        for cid in [*visited, foreign]:
+            at = now - timedelta(days=30 if cid == visited[-1] or cid == foreign else 5)
+            db.add(ActivitySummary(client_id=cid, last_visit_id=uuid4(), last_visited_at=at,
+                                   next_check_at=now, absence_period_key=str(uuid4())))
+    headers = as_actor(uuid4(), assigned_clients=[no_visit, *reversed(visited), visited[0]], labels={
+        str(visited[0]): 'Клиент-Анна', str(foreign): 'SECRET-FOREIGN', str(no_visit): 'No Visits',
+    })
+    path = '/api/v1/staff/engagement/clients'
+    first = web.get(path, headers=headers, params={'limit': 100}).json()
+    second = web.get(path, headers=headers, params={'limit': 100, 'offset': 100}).json()
+    assert first['total'] == second['total'] == 101
+    assert first['has_more'] is True and second['has_more'] is False
+    assert [row['client_id'] for row in first['items']] == [str(visited[-1]), *map(str, visited[:-1])]
+    assert [row['client_id'] for row in second['items']] == [str(no_visit)]
+    assert second['items'][0]['visit_status'] == 'no_visits_yet'
+    found = web.get(path, headers=headers, params={'q': ' АННА '}).json()
+    assert found['total'] == 1 and found['items'][0]['client_id'] == str(visited[0])
+    assert found['items'][0]['username'] == 'Клиент-Анна'
+    for query in ('SECRET-FOREIGN', str(foreign)):
+        assert web.get(path, headers=headers, params={'q': query}).json() == {'items': [], 'total': 0, 'has_more': False}
+    assert web.get(path, headers=headers, params={'offset': 101}).json() == {'items': [], 'total': 101, 'has_more': False}
+    for invalid in ({'limit': 0}, {'limit': 101}, {'offset': -1}, {'q': 'x' * 101}):
+        assert web.get(path, headers=headers, params=invalid).status_code == 422
+
+
+def test_legacy_client_metadata_still_supported(retention_api_client):
+    web, _, as_actor = retention_api_client
+    cid = uuid4()
+    headers = as_actor(uuid4(), assigned_clients=[cid])
+    result = web.get('/api/v1/staff/engagement/clients', params={'q': str(cid)}, headers=headers).json()
+    assert result['total'] == 1 and result['has_more'] is False
+    assert result['items'][0]['client_id'] == str(cid)
+    assert 'username' not in result['items'][0]

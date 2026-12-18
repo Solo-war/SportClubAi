@@ -18,7 +18,7 @@ from sqlalchemy import case, select, update
 from sqlalchemy.orm import Session
 
 from backend.auth_client import (CampaignManager, StaffIdentity, check_campaign_manager, check_staff_session,
-                                 fetch_campaign_scopes, require_staff_client, staff_client_ids, staff_client_details)
+                                 fetch_campaign_scopes, require_staff_client, staff_client_ids, staff_client_metadata)
 from backend.common import ApiError
 from backend.engagement.campaigns import (
     AudienceCandidate,
@@ -442,6 +442,7 @@ def list_deliveries(
 
 class RetentionClientItem(BaseModel):
     client_id: UUID
+    username: str | None = None
     visit_status: VisitStatus
     last_visited_at: datetime | None
     days_absent: int | None
@@ -461,6 +462,8 @@ class RetentionClientItem(BaseModel):
 
 class RetentionClientListResponse(BaseModel):
     items: list[RetentionClientItem]
+    total: int
+    has_more: bool
 
 
 class SetPriorRequest(BaseModel):
@@ -650,40 +653,50 @@ def _to_risk_response(db: Session, client_id: UUID, result: RiskUpdateResult) ->
 
 
 @router.get("/clients", response_model_exclude_unset=True)
-def list_retention_clients(request: Request, db: DB, staff: Staff) -> RetentionClientListResponse:
-    """List all assigned clients with attendance status, zero-visit visibility, risk, and channels."""
-    assigned, origins = staff_client_details(request)
+def list_retention_clients(
+    request: Request, db: DB, staff: Staff,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    q: Annotated[str, Query(max_length=100)] = "",
+) -> RetentionClientListResponse:
+    """List a page of assigned clients, including clients without visits."""
+    assigned, origins, labels = staff_client_metadata(request)
     assigned_ids = list(dict.fromkeys(assigned))
-    if not assigned_ids:
-        return RetentionClientListResponse(items=[])
+    query = q.strip().casefold()
+    if query:
+        assigned_ids = [cid for cid in assigned_ids
+                        if query in str(cid) or query in labels.get(cid, "").casefold()]
+    total = len(assigned_ids)
+    if offset >= total:
+        return RetentionClientListResponse(items=[], total=total, has_more=False)
     now_utc = utc_now()
-    predictions = predict_staff_batch(assigned_ids, now_utc)
     summaries = {
         row.client_id: row
         for row in db.scalars(
             select(ActivitySummary).where(ActivitySummary.client_id.in_(assigned_ids))
         ).all()
     }
+    assigned_ids.sort(key=lambda cid: (
+        -(absence_days(summaries[cid].last_visited_at, now_utc) if cid in summaries else -1), str(cid),
+    ))
+    page_ids = assigned_ids[offset:offset + limit]
+    predictions = predict_staff_batch(page_ids, now_utc)
     preferences = {row.client_id: row for row in db.scalars(
-        select(DeliveryPreference).where(DeliveryPreference.client_id.in_(assigned_ids))
+        select(DeliveryPreference).where(DeliveryPreference.client_id.in_(page_ids))
     ).all()}
     items = [
         _build_retention_client_item(db, cid, summaries.get(cid), now_utc,
                                      channels_for_preference(preferences.get(cid)))
-        for cid in assigned_ids
+        for cid in page_ids
     ]
     for item in items:
+        if item.client_id in labels:
+            item.username = labels[item.client_id]
         if origins.get(item.client_id) is not None:
             item.data_origin = origins[item.client_id]
         if item.client_id in predictions:
             item.ml_prediction = predictions[item.client_id]
-    items.sort(
-        key=lambda item: (
-            -(item.days_absent if item.days_absent is not None else -1),
-            str(item.client_id),
-        )
-    )
-    return RetentionClientListResponse(items=items)
+    return RetentionClientListResponse(items=items, total=total, has_more=offset + limit < total)
 
 
 @router.post("/clients/{client_id}/risk")

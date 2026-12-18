@@ -127,13 +127,14 @@ def internal_staff_clients(
     if account.role != "staff":
         raise ApiError(403, "FORBIDDEN", "Нет доступа")
     clients = db.execute(
-        select(StaffClientAccess.client_id, Client.data_origin)
+        select(StaffClientAccess.client_id, Client.data_origin, Client.username)
         .join(Client, Client.id == StaffClientAccess.client_id)
         .where(StaffClientAccess.staff_id == account.id, Client.role == "client", Client.disabled_at.is_(None))
         .order_by(StaffClientAccess.client_id)
     ).all()
-    return {"client_ids": [client_id for client_id, _ in clients],
-            "client_origins": {str(client_id): origin for client_id, origin in clients}}
+    return {"client_ids": [client_id for client_id, _, _ in clients],
+            "client_origins": {str(client_id): origin for client_id, origin, _ in clients},
+            "client_labels": {str(client_id): username for client_id, _, username in clients}}
 
 
 class CampaignActor(BaseModel):
