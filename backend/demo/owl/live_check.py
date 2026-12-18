@@ -25,7 +25,7 @@ with httpx.Client(timeout=10) as client:
     result = response.json()
     assert result["input_versions"]["dataset_origin"] == "educational_fixture"
     assert result["status"] == "review_required" and not result["options"]
-    assert any(item["code"] == "CATALOG_DATA_INCOMPLETE" for item in result["diagnostics"])
+    assert {item["exercise_iri"].rsplit("#", 1)[-1] for item in result["diagnostics"] if item["code"] == "CATALOG_DATA_INCOMPLETE"} >= {"squats", "glute_bridge"}
     response = client.get(clients + questionnaire)
     response.raise_for_status()
     answers["limitations_status"] = "declared"
@@ -36,5 +36,6 @@ with httpx.Client(timeout=10) as client:
     response.raise_for_status()
     result = response.json()
     assert not result["options"]
-    assert any(item["code"] == "KNOWN_CONTRAINDICATION" for item in result["diagnostics"])
+    assert any(item["code"] == "KNOWN_CONTRAINDICATION" and item["exercise_iri"].endswith("#squats") for item in result["diagnostics"])
+    assert any(item["code"] == "CATALOG_DATA_INCOMPLETE" and item["exercise_iri"].endswith("#glute_bridge") for item in result["diagnostics"])
     print("OWL HTTP: учебное происхождение и проверка неполных фактов подтверждены")

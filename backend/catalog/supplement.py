@@ -97,11 +97,20 @@ class ExerciseSupplement(_StrictModel):
         return self
 
 
+class EducationalExerciseSupplement(_StrictModel):
+    exercise_iri: str = Field(min_length=1)
+    record_version: str = Field(min_length=1)
+    review_type: Literal["educational_only"]
+    note: str = Field(min_length=1)
+    equipment_ids: None = None
+
+
 class _SupplementDocument(_StrictModel):
     schema_version: Literal[1]
     revision: str = Field(min_length=1)
+    origin: Literal["approved", "educational_fixture"] = "approved"
     equipment_references: list[EquipmentReference]
-    records: list[ExerciseSupplement]
+    records: list[ExerciseSupplement | EducationalExerciseSupplement]
 
 
 @dataclass(frozen=True)
@@ -109,7 +118,8 @@ class Supplement:
     revision: str
     content_digest: str
     equipment_by_id: Mapping[str, EquipmentReference]
-    record_by_exercise_iri: Mapping[str, ExerciseSupplement]
+    record_by_exercise_iri: Mapping[str, ExerciseSupplement | EducationalExerciseSupplement]
+    educational: bool
 
 
 def _unique_pairs(pairs):
@@ -121,7 +131,7 @@ def _unique_pairs(pairs):
     return result
 
 
-def load_supplement(path: Path, snapshot: OntologySnapshot) -> Supplement:
+def load_supplement(path: Path, snapshot: OntologySnapshot, *, educational: bool = False) -> Supplement:
     path = Path(path)
     if not path.is_file():
         raise SupplementError(f"Supplement file does not exist: {path}")
@@ -130,6 +140,12 @@ def load_supplement(path: Path, snapshot: OntologySnapshot) -> Supplement:
         document = _SupplementDocument.model_validate(
             json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs)
         )
+        if educational != (document.origin == "educational_fixture"):
+            raise SupplementError("Supplement origin does not match the catalog profile")
+        if educational and document.equipment_references:
+            raise SupplementError("Educational supplement cannot assert approved equipment")
+        if any(isinstance(item, EducationalExerciseSupplement) != educational for item in document.records):
+            raise SupplementError("Supplement record review type does not match catalog profile")
         equipment = {item.id: item for item in document.equipment_references}
         if len(equipment) != len(document.equipment_references):
             raise SupplementError("Duplicate equipment reference id")
@@ -143,7 +159,7 @@ def load_supplement(path: Path, snapshot: OntologySnapshot) -> Supplement:
                 unknown_equipment = set(record.equipment_ids) - set(equipment)
                 if unknown_equipment:
                     raise SupplementError(f"Unknown equipment ids for {iri}: {sorted(unknown_equipment)}")
-            for evidence in record.evidence:
+            for evidence in record.evidence if isinstance(record, ExerciseSupplement) else ():
                 unknown_limitations = set(evidence.covered_limitation_iris) - set(snapshot.limitation_by_iri)
                 if unknown_limitations:
                     raise SupplementError(f"Unknown limitation IRIs in evidence for {iri}: {sorted(unknown_limitations)}")
@@ -152,6 +168,7 @@ def load_supplement(path: Path, snapshot: OntologySnapshot) -> Supplement:
             content_digest=sha256(raw).hexdigest(),
             equipment_by_id=MappingProxyType(equipment),
             record_by_exercise_iri=MappingProxyType(records),
+            educational=educational,
         )
     except SupplementError:
         raise
@@ -207,12 +224,12 @@ def evaluate(
 
         item = supplement.record_by_exercise_iri.get(iri)
         matching_evidence = None
-        if declared_scope and item:
+        if declared_scope and isinstance(item, ExerciseSupplement):
             wanted = set(request.limitation_iris)
             matching_evidence = next(
                 (record for record in item.evidence if wanted <= set(record.covered_limitation_iris)), None
             )
-        if not declared_scope and allow_self_report:
+        if not declared_scope and allow_self_report and not supplement.educational:
             # Training calls this only with a ready PlanContext. Such a context
             # has an empty limitation list exactly when the client selected
             # `none_confirmed`; this is scoped self-report, not clinical clearance.
@@ -243,6 +260,7 @@ def evaluate(
     return CatalogEvaluation(
         catalog_version=catalog_version(snapshot, supplement),
         source="owl_v2_2",
+        dataset_origin="educational_fixture" if supplement.educational else None,
         candidates=candidates,
         unknown_iris=unknown_iris,
     )

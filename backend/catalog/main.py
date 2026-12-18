@@ -36,7 +36,7 @@ async def catalog_lifespan(application):
                 raise SupplementError("Educational profile and supplement path must match")
             application.state.educational_profile = educational
             application.state.ontology = load_snapshot(owl_path)
-            application.state.supplement = load_supplement(supplement_path, application.state.ontology)
+            application.state.supplement = load_supplement(supplement_path, application.state.ontology, educational=educational)
         except CatalogLoadError as error:
             application.state.ontology_error = error
         except SupplementError as error:
@@ -119,10 +119,7 @@ def evaluate_candidates(request: EvaluateCandidatesRequest) -> CatalogEvaluation
     from backend.catalog.supplement import SupplementError, evaluate
 
     try:
-        result = evaluate(request, ontology, supplement, allow_self_report=not getattr(app.state, "educational_profile", False))
-        if getattr(app.state, "educational_profile", False):
-            result.dataset_origin = "educational_fixture"
-        return result
+        return evaluate(request, ontology, supplement)
     except SupplementError as error:
         raise ApiError(422, "UNKNOWN_LIMITATION_IRI", "Запрос содержит неизвестное ограничение") from error
 
