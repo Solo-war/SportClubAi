@@ -395,6 +395,10 @@ onBeforeUnmount(() => {
           </p>
         </div>
         <p class="risk-meta">Модели обучены на синтетических данных.</p>
+        <p v-for="kind in ['cluster', 'risk']" :key="kind" v-show="client.ml_prediction[kind].model_version" class="risk-meta">
+          {{ kind === 'cluster' ? 'Группы' : 'Риск' }} · {{ client.ml_prediction[kind].model_version }}
+          <span v-if="client.ml_prediction[kind].data_as_of"> · данные до {{ predictionDate.format(new Date(client.ml_prediction[kind].data_as_of)) }}</span>
+        </p>
       </div>
 
       <div class="client-subsection">

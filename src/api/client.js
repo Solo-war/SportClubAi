@@ -19,3 +19,9 @@ export async function api(path, { method = 'GET', body, headers } = {}) {
 }
 
 export const questionnairePath = '/clients/me/questionnaire'
+
+export function clearSessionState() {
+  for (const key of Object.keys(sessionStorage)) {
+    if (key.startsWith('sportclubai.')) sessionStorage.removeItem(key)
+  }
+}

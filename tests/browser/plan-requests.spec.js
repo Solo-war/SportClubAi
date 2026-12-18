@@ -138,3 +138,31 @@ test('поздний ответ подбора не прерывает пере�
   await expect(navigation).rejects.toThrow('Timeout')
   await expect(page).toHaveURL(/\/app\/profile$/)
 })
+
+test('объяснение показывает источник ранжирования и учебную версию', async ({ page }) => {
+  const response = structuredClone(results.options_ready)
+  const [first, second] = response.options
+  first.explanation = { ...first.explanation, ranking_source: 'ml', ml_model_version: 'replacement-synthetic-test', ml_data_source: 'synthetic_v1', ml_data_as_of: '2026-12-18T00:00:00Z' }
+  second.explanation = { ...second.explanation, ranking_source: 'fallback' }
+  await page.route('**/api/v1/plans/requests/*', route => route.fulfill({ json: response }))
+  await page.goto(`/app/plans/requests/${response.request_id}`)
+  await expect(page.getByText('Обученная модель ранжирования замен (ML)', { exact: false })).toBeVisible()
+  await expect(page.getByText('replacement-synthetic-test', { exact: false })).toBeVisible()
+  await expect(page.getByText('Обучение на синтетических данных', { exact: false })).toBeVisible()
+  await expect(page.getByText('Резервная сортировка по длительности и уровню', { exact: false })).toBeVisible()
+  delete first.explanation.ranking_source
+  delete first.explanation.ml_model_version
+  delete first.explanation.ml_data_source
+  delete first.explanation.ml_data_as_of
+  await page.reload()
+  await expect(page.getByText('replacement-synthetic-test', { exact: false })).toHaveCount(0)
+})
+
+test('учебный OWL явно сообщает о необходимости проверки', async ({ page }) => {
+  const response = structuredClone(results.review_required)
+  response.input_versions.dataset_origin = 'educational_fixture'
+  await page.route('**/api/v1/plans/requests/*', route => route.fulfill({ json: response }))
+  await page.goto(`/app/plans/requests/${response.request_id}`)
+  await expect(page.getByText('Учебные данные каталога: результат требует проверки специалистом.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Подтвердить план' })).toHaveCount(0)
+})

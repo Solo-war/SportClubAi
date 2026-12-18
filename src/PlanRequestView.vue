@@ -2,6 +2,7 @@
 import { onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from './api/client.js'
+import DecisionExplanation from './DecisionExplanation.vue'
 import { levels, weekdays } from './profileLabels.js'
 
 const route = useRoute()
@@ -358,6 +359,7 @@ watch(() => route.fullPath, () => {
             Отклонение от предпочтительной длительности за неделю:
             {{ option.explanation.total_preference_distance }} мин.
           </div>
+          <DecisionExplanation :explanation="option.explanation" />
           <ul class="sessions">
             <li v-for="session in option.sessions" :key="session.weekday">
               <strong>{{ weekdays[session.weekday - 1] }} · {{ session.estimated_total_minutes }} мин.</strong>

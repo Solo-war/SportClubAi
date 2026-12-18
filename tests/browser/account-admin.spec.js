@@ -56,7 +56,9 @@ test('администратор управляет назначениями и 
   } finally {
     await staffContext.close()
   }
+  await page.evaluate(() => sessionStorage.setItem('sportclubai.pending-plan-request:test', 'old'))
   await page.getByRole('button', { name: 'Выйти', exact: true }).click()
   await expect(page).toHaveURL(/\/app\/login$/)
   expect((await page.request.get('/api/v1/auth/session')).status()).toBe(401)
+  expect(await page.evaluate(() => sessionStorage.getItem('sportclubai.pending-plan-request:test'))).toBeNull()
 })

@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, questionnairePath } from './api/client.js'
+import { api, clearSessionState, questionnairePath } from './api/client.js'
 
 const router = useRouter()
 const username = ref('')
@@ -29,7 +29,7 @@ onMounted(async () => {
   try {
     await openRole(await api('/auth/session'))
   } catch (failure) {
-    if (failure.status === 401) sessionStorage.removeItem('sportclubai.role')
+    if (failure.status === 401) clearSessionState()
     else error.value = failure.message
   } finally {
     pending.value = false

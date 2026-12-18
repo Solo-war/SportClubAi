@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { api } from './api/client.js'
+import { api, clearSessionState } from './api/client.js'
 
 const route = useRoute()
 const loggingOut = ref(false)
@@ -14,7 +14,7 @@ async function logout() {
   logoutError.value = ''
   try {
     await api('/auth/logout', { method: 'POST' })
-    sessionStorage.removeItem('sportclubai.role')
+    clearSessionState()
     window.location.replace('/app/login')
   } catch (failure) {
     logoutError.value = failure.message

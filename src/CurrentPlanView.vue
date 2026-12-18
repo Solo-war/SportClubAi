@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from './api/client.js'
+import DecisionExplanation from './DecisionExplanation.vue'
 import { weekdays } from './profileLabels.js'
 
 const router = useRouter()
@@ -108,6 +109,7 @@ onBeforeUnmount(() => { operation += 1 })
           </RouterLink>
         </div>
       </div>
+      <DecisionExplanation :explanation="plan.explanation" />
       <section class="schedule" aria-labelledby="schedule-title">
         <div class="schedule-heading">
           <p class="eyebrow">Расписание</p>
