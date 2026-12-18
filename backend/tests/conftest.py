@@ -8,6 +8,12 @@ import httpx
 import pytest
 
 
+@pytest.fixture(scope="session", autouse=True)
+def verify_audit_project():
+    if os.environ.get("TEST_COMPOSE_PROJECT", "").startswith("sportclubai-audit-test-"):
+        subprocess.run(["python3", "scripts/isolated_stack.py", "--verify"], check=True)
+
+
 @pytest.fixture
 def fixtures():
     return json.loads((Path(__file__).parents[1] / "demo" / "fixtures.json").read_text())

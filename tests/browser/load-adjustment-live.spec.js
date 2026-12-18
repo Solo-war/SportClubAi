@@ -1,3 +1,4 @@
+import { ownedLiveProject } from './live-project.js'
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { expect, test } from '@playwright/test'
@@ -14,7 +15,7 @@ const answers = {
 }
 const dayMs = 24 * 60 * 60 * 1000
 
-test.skip(project !== 'sportclubai-load-test', 'Нужен изолированный Compose-проект sportclubai-load-test')
+test.skip(project !== 'sportclubai-load-test' && !ownedLiveProject(), 'Нужен изолированный Compose-проект sportclubai-load-test')
 
 function compose(...args) {
   return execFileSync('docker', ['compose', '-p', project, ...args], { encoding: 'utf8' })

@@ -1,9 +1,10 @@
+import { ownedLiveProject } from './live-project.js'
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 
 const project = process.env.TEST_COMPOSE_PROJECT
-const liveProject = project === 'sportclubai-replacement-live'
+const liveProject = project === 'sportclubai-replacement-live' || ownedLiveProject()
 const plans = '/api/v1/plans'
 const questionnaire = '/api/v1/clients/me/questionnaire'
 const staffReviews = '/api/v1/staff/training/reviews'

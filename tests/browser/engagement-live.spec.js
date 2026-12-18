@@ -1,3 +1,4 @@
+import { ownedLiveProject } from './live-project.js'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
@@ -13,7 +14,7 @@ if (process.env.LIVE_ENGAGEMENT_ORIGIN) {
 }
 
 test.skip(
-  !(/^sportclubai-engagement-(test|fresh)$/.test(project || '') || Boolean(process.env.LIVE_ENGAGEMENT_ORIGIN)),
+  !(/^sportclubai-engagement-(test|fresh)$/.test(project || '') || Boolean(process.env.LIVE_ENGAGEMENT_ORIGIN) || ownedLiveProject()),
   'Нужен изолированный Compose-проект sportclubai-engagement-test',
 )
 

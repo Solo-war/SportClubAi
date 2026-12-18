@@ -1,3 +1,4 @@
+import { ownedLiveProject } from './live-project.js'
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -59,7 +60,7 @@ with Session() as db:
 }
 
 test('журнал сохраняет версию плана, визит создаёт отдельное событие', async ({ browser, page }) => {
-  test.skip(!/^sportclubai-workout-(test|fresh)$/.test(project || ''), 'Нужен изолированный Compose-проект для журнала')
+  test.skip(!/^sportclubai-workout-(test|fresh)$/.test(project || '') && !ownedLiveProject(), 'Нужен изолированный Compose-проект для журнала')
   const [client, staff, outsider] = seedActors()
   const staffPage = await browser.newPage()
   const outsiderPage = await browser.newPage()
