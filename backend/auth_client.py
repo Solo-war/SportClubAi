@@ -34,7 +34,7 @@ def _session_cookies(request: Request) -> dict[str, str]:
     return {COOKIE: token}
 
 
-def _check_role_session(request: Request, role: str) -> UUID:
+def _session_identity(request: Request) -> tuple[UUID, str]:
     result = clients_call("/internal/v1/auth/session", cookies=_session_cookies(request))
     try:
         account_id = UUID(result["client_id"])
@@ -43,6 +43,11 @@ def _check_role_session(request: Request, role: str) -> UUID:
             raise TypeError("Expected an account role")
     except (AttributeError, KeyError, TypeError, ValueError) as error:
         raise ApiError(503, "PROFILE_SERVICE_UNAVAILABLE", "Сервис клиентов временно недоступен") from error
+    return account_id, actual_role
+
+
+def _check_role_session(request: Request, role: str) -> UUID:
+    account_id, actual_role = _session_identity(request)
     if actual_role != role:
         raise ApiError(403, "FORBIDDEN", "Нет доступа")
     return account_id
@@ -78,3 +83,47 @@ def staff_client_ids(request: Request) -> list[UUID]:
 def require_staff_client(request: Request, client_id: UUID) -> None:
     if client_id not in staff_client_ids(request):
         raise ApiError(404, "NOT_FOUND", "Клиент не найден")
+
+
+@dataclass(frozen=True)
+class CampaignManager:
+    actor_id: UUID
+    role: str
+
+
+def check_campaign_manager(request: Request) -> CampaignManager:
+    actor_id, role = _session_identity(request)
+    if role not in ("staff", "admin"):
+        raise ApiError(403, "FORBIDDEN", "Нет доступа")
+    return CampaignManager(actor_id=actor_id, role=role)
+
+
+def fetch_campaign_scopes(actors: list[tuple[UUID, str]]) -> dict[tuple[UUID, str], set[UUID] | None]:
+    """None means membership was explicitly denied, a transport failure raises 503."""
+    unique = list(dict.fromkeys(actors))
+    memberships = {}
+    try:
+        for start in range(0, len(unique), 100):
+            batch = unique[start:start + 100]
+            response = httpx.post(os.environ["CLIENTS_URL"] + "/internal/v1/auth/campaign-scopes",
+                                  headers=internal_headers(), timeout=3,
+                                  json={"actors": [{"actor_id": str(actor), "scope": scope} for actor, scope in batch]})
+            response.raise_for_status()
+            items = response.json()["items"]
+            if not isinstance(items, list):
+                raise ValueError("Invalid membership response")
+            received = {}
+            for item in items:
+                key = UUID(item["actor_id"]), item["scope"]
+                authorized, ids = item["authorized"], item["client_ids"]
+                if key not in batch or key in received or type(authorized) is not bool or not isinstance(ids, list):
+                    raise ValueError("Invalid membership item")
+                if not authorized and ids:
+                    raise ValueError("Unauthorized membership contains clients")
+                received[key] = {UUID(cid) for cid in ids} if authorized else None
+            if received.keys() != set(batch):
+                raise ValueError("Incomplete membership response")
+            memberships.update(received)
+    except (httpx.HTTPError, AttributeError, KeyError, TypeError, ValueError) as error:
+        raise ApiError(503, "PROFILE_SERVICE_UNAVAILABLE", "Сервис клиентов временно недоступен") from error
+    return memberships

@@ -17,7 +17,8 @@ from pydantic import (
 from sqlalchemy import case, select, update
 from sqlalchemy.orm import Session
 
-from backend.auth_client import StaffIdentity, check_staff_session, require_staff_client, staff_client_ids, staff_client_details
+from backend.auth_client import (CampaignManager, StaffIdentity, check_campaign_manager, check_staff_session,
+                                 fetch_campaign_scopes, require_staff_client, staff_client_ids, staff_client_details)
 from backend.common import ApiError
 from backend.engagement.campaigns import (
     AudienceCandidate,
@@ -42,6 +43,7 @@ from backend.engagement.risk import RiskUpdateResult, apply_bayesian_risk_update
 router = APIRouter(prefix="/api/v1/staff/engagement")
 DB = Annotated[Session, Depends(database)]
 Staff = Annotated[StaffIdentity, Depends(check_staff_session)]
+Manager = Annotated[CampaignManager, Depends(check_campaign_manager)]
 
 Channel = Literal["inbox", "email"]
 CampaignStatus = Literal["active", "paused"]
@@ -94,6 +96,9 @@ def _normalize_channels(value: list[Channel]) -> list[Channel]:
 class CampaignItem(BaseModel):
     id: UUID
     name: str
+    owner_id: UUID | None
+    scope: Literal["assigned", "club", "legacy"]
+    pause_reason: str | None
     status: CampaignStatus
     absence_days_threshold: int
     channels: list[Channel]
@@ -112,6 +117,7 @@ class CampaignCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
+    scope: Literal["assigned", "club"] = "assigned"
     status: CampaignStatus = "active"
     absence_days_threshold: StrictInt = Field(default=14, ge=1)
     channels: list[Channel]
@@ -149,6 +155,8 @@ class CampaignUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = None
+    scope: Literal["assigned", "club"] | None = None
+    owner_id: UUID | None = None
     status: CampaignStatus | None = None
     absence_days_threshold: StrictInt | None = Field(default=None, ge=1)
     channels: list[Channel] | None = None
@@ -193,6 +201,8 @@ class CampaignUpdate(BaseModel):
     def _reject_null_required_fields(self) -> "CampaignUpdate":
         non_nullable = (
             "name",
+            "scope",
+            "owner_id",
             "status",
             "absence_days_threshold",
             "channels",
@@ -242,6 +252,9 @@ def _to_campaign_item(campaign: Campaign) -> CampaignItem:
     return CampaignItem(
         id=campaign.id,
         name=campaign.name,
+        owner_id=campaign.owner_id,
+        scope=campaign.scope,
+        pause_reason=campaign.pause_reason,
         status=campaign.status,
         absence_days_threshold=campaign.absence_days_threshold,
         channels=list(campaign.channels),
@@ -267,26 +280,35 @@ def _pull_next_check_forward(db: Session, now_utc: datetime) -> None:
     )
 
 
-def _require_campaign(db: Session, campaign_id: UUID) -> Campaign:
-    campaign = db.get(Campaign, campaign_id)
+def _require_campaign(db: Session, campaign_id: UUID, manager: CampaignManager, *, lock=False) -> Campaign:
+    stmt = select(Campaign).where(Campaign.id == campaign_id)
+    if manager.role != "admin":
+        stmt = stmt.where(Campaign.owner_id == manager.actor_id)
+    campaign = db.scalar(stmt.with_for_update() if lock else stmt)
     if campaign is None:
         raise ApiError(404, "NOT_FOUND", "Кампания не найдена")
     return campaign
 
 
 @router.get("/campaigns")
-def list_campaigns(db: DB, staff: Staff) -> CampaignListResponse:
-    rows = db.scalars(
-        select(Campaign).order_by(Campaign.created_at.desc(), Campaign.id.desc())
-    ).all()
+def list_campaigns(db: DB, manager: Manager) -> CampaignListResponse:
+    stmt = select(Campaign).order_by(Campaign.created_at.desc(), Campaign.id.desc())
+    if manager.role != "admin":
+        stmt = stmt.where(Campaign.owner_id == manager.actor_id)
+    rows = db.scalars(stmt).all()
     return CampaignListResponse(items=[_to_campaign_item(row) for row in rows])
 
 
 @router.post("/campaigns", status_code=201)
-def create_campaign(payload: CampaignCreate, db: DB, staff: Staff) -> CampaignItem:
+def create_campaign(payload: CampaignCreate, db: DB, manager: Manager) -> CampaignItem:
+    scope = payload.scope
+    if scope != ("assigned" if manager.role == "staff" else "club"):
+        raise ApiError(403, "FORBIDDEN", "Недопустимая область кампании")
     now_utc = utc_now()
     campaign = Campaign(
         id=uuid4(),
+        owner_id=manager.actor_id,
+        scope=scope,
         name=payload.name,
         status=payload.status,
         absence_days_threshold=payload.absence_days_threshold,
@@ -305,8 +327,20 @@ def create_campaign(payload: CampaignCreate, db: DB, staff: Staff) -> CampaignIt
 
 
 @router.patch("/campaigns/{campaign_id}")
-def update_campaign(campaign_id: UUID, payload: CampaignUpdate, db: DB, staff: Staff) -> CampaignItem:
-    campaign = _require_campaign(db, campaign_id)
+def update_campaign(campaign_id: UUID, payload: CampaignUpdate, db: DB, manager: Manager) -> CampaignItem:
+    campaign = _require_campaign(db, campaign_id, manager, lock=True)
+    adopting = campaign.scope == "legacy"
+    if adopting:
+        if manager.role != "admin" or payload.owner_id is None or payload.scope is None:
+            raise ApiError(403, "FORBIDDEN", "Назначьте владельца и область кампании")
+        key = (payload.owner_id, payload.scope)
+        if fetch_campaign_scopes([key])[key] is None:
+            raise ApiError(403, "FORBIDDEN", "Недопустимый владелец кампании")
+        campaign.pause_reason = None
+        db.execute(update(Message).where(Message.campaign_id == campaign.id, Message.status == "queued")
+                   .values(status="cancelled", cancel_reason="SCOPE_REVOKED"))
+    elif "owner_id" in payload.model_fields_set or "scope" in payload.model_fields_set:
+        raise ApiError(403, "FORBIDDEN", "Область кампании уже назначена")
     was_active = campaign.status == "active"
     old_threshold = campaign.absence_days_threshold
     old_channels = set(campaign.channels or [])
@@ -327,10 +361,9 @@ def update_campaign(campaign_id: UUID, payload: CampaignUpdate, db: DB, staff: S
 
 
 @router.get("/campaigns/{campaign_id}/audience")
-def preview_audience(campaign_id: UUID, request: Request, db: DB, staff: Staff) -> AudienceResponse:
-    campaign = _require_campaign(db, campaign_id)
-    allowed_client_ids = set(staff_client_ids(request))
-    candidates = preview_campaign_audience(db, campaign, allowed_client_ids=allowed_client_ids)
+def preview_audience(campaign_id: UUID, db: DB, manager: Manager) -> AudienceResponse:
+    campaign = _require_campaign(db, campaign_id, manager)
+    candidates = preview_campaign_audience(db, campaign)
     return AudienceResponse(items=candidates)
 
 
@@ -338,23 +371,21 @@ def preview_audience(campaign_id: UUID, request: Request, db: DB, staff: Staff) 
 def list_deliveries(
     request: Request,
     db: DB,
-    staff: Staff,
+    manager: Manager,
     campaign_id: UUID | None = None,
     client_id: UUID | None = None,
     status: MessageStatus | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> DeliveryListResponse:
-    allowed_client_ids = set(staff_client_ids(request))
-    if not allowed_client_ids:
-        return DeliveryListResponse(items=[], has_more=False)
-    if client_id is not None and client_id not in allowed_client_ids:
+    allowed_client_ids = set(staff_client_ids(request)) if manager.role == "staff" else None
+    if allowed_client_ids is not None and (not allowed_client_ids or (client_id is not None and client_id not in allowed_client_ids)):
         return DeliveryListResponse(items=[], has_more=False)
 
     stmt = select(Message, Campaign.name).outerjoin(Campaign, Campaign.id == Message.campaign_id)
     if client_id is not None:
         stmt = stmt.where(Message.client_id == client_id)
-    else:
+    elif allowed_client_ids is not None:
         stmt = stmt.where(Message.client_id.in_(allowed_client_ids))
     if campaign_id is not None:
         stmt = stmt.where(Message.campaign_id == campaign_id)

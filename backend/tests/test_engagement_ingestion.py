@@ -57,6 +57,8 @@ def engagement_session(monkeypatch):
 def _make_campaign(db) -> Campaign:
     campaign = Campaign(
         id=uuid4(),
+        owner_id=uuid4(),
+        scope="club",
         name="14-day absence check-in",
         status="active",
         absence_days_threshold=14,
@@ -553,6 +555,8 @@ def test_schema_partial_unique_indexes_and_model_defaults(engagement_session):
 
         c1 = Campaign(
             id=uuid4(),
+            owner_id=uuid4(),
+            scope="club",
             name="Campaign A",
             channels=["inbox"],
             subject_template="Subj",
@@ -560,6 +564,8 @@ def test_schema_partial_unique_indexes_and_model_defaults(engagement_session):
         )
         c2 = Campaign(
             id=uuid4(),
+            owner_id=uuid4(),
+            scope="club",
             name="Campaign B",
             channels=["email"],
             subject_template="Subj B",
@@ -756,4 +762,43 @@ def test_alembic_0001_engagement_core_upgrade_and_downgrade(tmp_path, monkeypatc
     finally:
         if engagement_db.engine.cache_info().currsize:
             engagement_db.engine().dispose()
+        engagement_db.engine.cache_clear()
+
+
+def test_legacy_campaigns_paused_keep_history(tmp_path, monkeypatch):
+    from sqlalchemy import MetaData, Table
+
+    monkeypatch.setenv('ENGAGEMENT_DATABASE_URL', f'sqlite:///{tmp_path / "legacy_campaigns.db"}')
+    engagement_db.engine.cache_clear()
+    cfg = Config('backend/engagement/alembic.ini')
+    try:
+        command.upgrade(cfg, '0003')
+        engine = engagement_db.engine()
+        metadata = MetaData()
+        campaigns = Table('campaigns', metadata, autoload_with=engine)
+        messages = Table('messages', metadata, autoload_with=engine)
+        attempts = Table('delivery_attempts', metadata, autoload_with=engine)
+        active, paused, client_id = uuid4(), uuid4(), uuid4()
+        by_status = {status: uuid4() for status in ('queued', 'sent', 'uncertain')}
+        with engine.begin() as conn:
+            for cid, status in ((active, 'active'), (paused, 'paused')):
+                conn.execute(campaigns.insert().values(id=cid.hex, name='Legacy', status=status,
+                                                      channels=['email'], subject_template='Old', body_template='Old'))
+            for status, mid in by_status.items():
+                conn.execute(messages.insert().values(id=mid.hex, campaign_id=active.hex, client_id=client_id.hex,
+                                                     channel='email', absence_period_key=status, status=status,
+                                                     subject='Subject', body='Body', reason_code='OLD'))
+            conn.execute(attempts.insert().values(id=uuid4().hex, message_id=by_status['uncertain'].hex,
+                                                 channel='email', status='uncertain', error_message='Old error'))
+        command.upgrade(cfg, 'head')
+        with engagement_db.Session() as db:
+            for cid in (active, paused):
+                campaign = db.get(Campaign, cid)
+                assert campaign.status == 'paused' and campaign.owner_id is None and campaign.scope == 'legacy'
+                assert campaign.pause_reason == 'LEGACY_SCOPE_UNASSIGNED'
+            assert {row.status: row.id for row in db.scalars(select(Message))} == by_status
+            attempt = db.scalar(select(DeliveryAttempt))
+            assert attempt.message_id == by_status['uncertain'] and attempt.error_message == 'Old error'
+    finally:
+        engagement_db.engine().dispose()
         engagement_db.engine.cache_clear()

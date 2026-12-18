@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from backend.common import ApiError
+from backend.engagement.campaign_scope import campaign_membership
 from backend.engagement.clock import absence_days, next_midnight_utc, utc_now
 from backend.engagement.db import upsert_insert
 from backend.engagement.mailer import UncertainDeliveryError, send_smtp_email
@@ -104,13 +106,14 @@ def preview_campaign_audience(
     now: datetime | None = None,
 ) -> list[AudienceCandidate]:
     """Compute campaign audience preview with eligibility reasons and separate early OWL signal."""
-    if allowed_client_ids is not None and not allowed_client_ids:
+    members = campaign_membership([campaign])[campaign.id]
+    if allowed_client_ids is not None:
+        members &= allowed_client_ids
+    if not members:
         return []
 
     now_utc = utc_now(now)
-    summary_stmt = select(ActivitySummary)
-    if allowed_client_ids is not None:
-        summary_stmt = summary_stmt.where(ActivitySummary.client_id.in_(allowed_client_ids))
+    summary_stmt = select(ActivitySummary).where(ActivitySummary.client_id.in_(members))
     summaries = db.scalars(summary_stmt).all()
     if not summaries:
         return []
@@ -179,6 +182,20 @@ def preview_campaign_audience(
 def queue_due_campaign_messages(db: Session, *, now: datetime | None = None) -> list[UUID]:
     """Scan only due ActivitySummary rows, queue unique campaign messages, and advance next_check_at."""
     now_utc = utc_now(now)
+    if db.scalar(select(ActivitySummary.client_id).where(ActivitySummary.next_check_at <= now_utc).limit(1)) is None:
+        return []
+    active_campaigns = list(db.scalars(
+        select(Campaign)
+        .where(Campaign.status == "active")
+        .order_by(Campaign.absence_days_threshold, Campaign.id)
+    ))
+    try:
+        membership = campaign_membership(active_campaigns)
+    except ApiError as error:
+        if error.status != 503:
+            raise
+        db.rollback()
+        return []
     summaries = db.scalars(
         select(ActivitySummary)
         .where(ActivitySummary.next_check_at <= now_utc)
@@ -188,11 +205,6 @@ def queue_due_campaign_messages(db: Session, *, now: datetime | None = None) -> 
     if not summaries:
         return []
 
-    active_campaigns = db.scalars(
-        select(Campaign)
-        .where(Campaign.status == "active")
-        .order_by(Campaign.absence_days_threshold, Campaign.id)
-    ).all()
     prefs_by_client: dict[UUID, DeliveryPreference] = {}
     if active_campaigns:
         client_ids = [s.client_id for s in summaries]
@@ -216,7 +228,7 @@ def queue_due_campaign_messages(db: Session, *, now: datetime | None = None) -> 
         pref = prefs_by_client.get(summary.client_id)
 
         for campaign in active_campaigns:
-            if days < campaign.absence_days_threshold:
+            if summary.client_id not in membership[campaign.id] or days < campaign.absence_days_threshold:
                 continue
             for channel in _usable_channels(campaign.channels, pref):
                 inserted_id = db.scalar(
@@ -256,7 +268,7 @@ def queue_due_campaign_messages(db: Session, *, now: datetime | None = None) -> 
             threshold_at
             for threshold_at in (
                 next_midnight_utc(campaign.absence_days_threshold, summary.last_visited_at)
-                for campaign in active_campaigns
+                for campaign in active_campaigns if summary.client_id in membership[campaign.id]
             )
             if threshold_at > now_utc
         ]
@@ -279,20 +291,14 @@ def deliver_message_now(
 ) -> str:
     """Lock queued message, re-verify visit/campaign/channel state, and execute delivery."""
     now_utc = utc_now(now)
-    message = db.scalar(select(Message).where(Message.id == message_id).with_for_update())
+    message = db.scalar(select(Message).where(Message.id == message_id).with_for_update()
+                        .execution_options(populate_existing=True))
     if message is None:
         return "missing"
     if message.status != "queued":
         return message.status
 
-    summary = db.scalar(
-        select(ActivitySummary)
-        .where(ActivitySummary.client_id == message.client_id)
-        .execution_options(populate_existing=True)
-    )
-    if summary is None or summary.absence_period_key != message.absence_period_key:
-        return _cancel_message(db, message, "RETURN_VISIT_CONFIRMED")
-
+    campaign = None
     if message.campaign_id is not None:
         campaign = db.scalar(
             select(Campaign)
@@ -301,6 +307,30 @@ def deliver_message_now(
         )
         if campaign is None or campaign.status != "active":
             return _cancel_message(db, message, "CAMPAIGN_PAUSED")
+
+    if campaign is not None:
+        try:
+            members = campaign_membership([campaign])[campaign.id]
+        except ApiError as error:
+            if error.status != 503:
+                raise
+            db.rollback()
+            return "queued"
+        if message.client_id not in members:
+            return _cancel_message(db, message, "SCOPE_REVOKED")
+        db.refresh(campaign)
+        if campaign.status != "active":
+            return _cancel_message(db, message, "CAMPAIGN_PAUSED")
+        if message.channel not in campaign.channels:
+            return _cancel_message(db, message, "CHANNEL_DISABLED")
+
+    summary = db.scalar(
+        select(ActivitySummary)
+        .where(ActivitySummary.client_id == message.client_id)
+        .execution_options(populate_existing=True)
+    )
+    if summary is None or summary.absence_period_key != message.absence_period_key:
+        return _cancel_message(db, message, "RETURN_VISIT_CONFIRMED")
 
     pref = db.scalar(
         select(DeliveryPreference)

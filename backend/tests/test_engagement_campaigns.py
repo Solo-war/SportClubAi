@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, event, select
 from sqlalchemy.pool import StaticPool
 
 from backend.engagement import db as engagement_db
+from backend.tests.campaign_helpers import CLUB_OWNER, install_club_scope
 from backend.engagement.campaigns import (
     is_early_owl_signal,
     preview_campaign_audience,
@@ -31,7 +32,8 @@ def engagement_session(monkeypatch):
         cursor.close()
 
     engagement_db.Base.metadata.create_all(engine)
-    factory = engagement_db.sessionmaker(engine, expire_on_commit=False)
+    clients = install_club_scope(monkeypatch)
+    factory = engagement_db.sessionmaker(engine, expire_on_commit=False, info={"active_clients": clients})
     try:
         yield factory
     finally:
@@ -47,6 +49,7 @@ def _add_summary(
     next_check_at: datetime | None = None,
 ) -> ActivitySummary:
     cid = client_id or uuid4()
+    db.info["active_clients"].add(cid)
     vid = uuid4()
     last_utc = ensure_utc(last_visited_at)
     summary = ActivitySummary(
@@ -71,6 +74,8 @@ def _add_campaign(
 ) -> Campaign:
     campaign = Campaign(
         id=uuid4(),
+        owner_id=CLUB_OWNER,
+        scope="club",
         name=name,
         status=status,
         absence_days_threshold=threshold,
@@ -327,6 +332,50 @@ def test_celery_app_config_and_dispatch_due_campaigns_enqueues_delivery(engageme
     assert len(enqueued) == 1
     assert enqueued[0][0] == (queued_ids[0],)
 
-    # Repeat dispatch emits zero new tasks
+    # Repeat dispatch creates no duplicate message, but retries the committed queued delivery.
     assert tasks_mod.dispatch_due_campaigns(now_iso=day_14.isoformat()) == []
-    assert len(enqueued) == 1
+    assert len(enqueued) == 2
+    assert enqueued[1] == enqueued[0]
+
+
+def test_broker_failure_preserves_queued_delivery(engagement_session, monkeypatch):
+    from backend.engagement import tasks as tasks_mod
+    last_visit = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+    with engagement_session.begin() as db:
+        _add_campaign(db, threshold=14, channels=['inbox'])
+        _add_summary(db, last_visited_at=last_visit)
+    monkeypatch.setattr(tasks_mod, 'session_factory', lambda: engagement_session)
+    def failure(*args, **kwargs):
+        raise OSError('broker unavailable')
+    monkeypatch.setattr(tasks_mod.deliver_message, 'delay', failure)
+    with pytest.raises(OSError):
+        tasks_mod.dispatch_due_campaigns(now_iso=now.isoformat())
+    with engagement_session() as db:
+        queued = db.scalars(select(Message)).all()
+        assert len(queued) == 1 and queued[0].status == 'queued'
+        original = queued[0].id
+    enqueued = []
+    monkeypatch.setattr(tasks_mod.deliver_message, 'delay', lambda mid, **kwargs: enqueued.append(mid))
+    tasks_mod.dispatch_due_campaigns(now_iso=now.isoformat())
+    assert enqueued == [str(original)]
+    with engagement_session() as db:
+        assert len(db.scalars(select(Message)).all()) == 1
+
+
+def test_scope_fetch_unavailable_keeps_due_schedule(engagement_session, monkeypatch):
+    import httpx
+    now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+    with engagement_session() as db:
+        _add_campaign(db, threshold=14, channels=['inbox'])
+        summary = _add_summary(db, last_visited_at=now-timedelta(days=15), next_check_at=now)
+        db.commit()
+        with monkeypatch.context() as blocked:
+            def unavailable(*args, **kwargs):
+                raise httpx.ConnectError('Clients unavailable')
+            blocked.setattr('backend.auth_client.httpx.post', unavailable)
+            assert queue_due_campaign_messages(db, now=now) == []
+            db.refresh(summary)
+            assert ensure_utc(summary.next_check_at) == now
+            assert db.scalars(select(Message)).all() == []
+        assert len(queue_due_campaign_messages(db, now=now)) == 1

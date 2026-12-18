@@ -278,7 +278,7 @@ def test_a09_visit_outbox_relay_and_monotonic_last_visited_at():
                 "reason_codes": ["ABSENCE_THRESHOLD_REACHED"],
             }
         ]
-        assert outsider_web.get(f"/api/v1/staff/engagement/campaigns/{camp_id}/audience").json() == {"items": []}
+        assert outsider_web.get(f"/api/v1/staff/engagement/campaigns/{camp_id}/audience").status_code == 404
 
         # Replay exact event_id inside engagement to confirm idempotent duplicate handling.
         outbox_rows = _training_outbox_rows(client_id)
@@ -625,3 +625,77 @@ with Session() as db:
             for cid in (camp1_id, camp2_id):
                 if cid is not None:
                     staff_web.patch(f"/api/v1/staff/engagement/campaigns/{cid}", json={"status": "paused"})
+
+
+def test_live_campaign_scope_revocation_and_club_membership():
+    first, second = _seed_actors(), _seed_actors()
+    admin_name = f'admin-{uuid4().hex}'
+    _compose('exec', '-T', '-e', f'ADMIN_USERNAME={admin_name}', '-e', 'ADMIN_PASSWORD',
+             'clients', 'python', '-m', 'backend.clients.admin_api', env={'ADMIN_PASSWORD': _demo_password()})
+    path = '/api/v1/staff/engagement/campaigns'
+    email = f'scope-{uuid4().hex}@example.test'
+    subject = f'Scope verification {uuid4().hex}'
+    data = {'name': subject, 'status': 'paused', 'channels': ['email'],
+            'subject_template': subject, 'body_template': 'Scope verification'}
+    with (_login_client(first['staff']) as staff, _login_client(second['staff']) as outsider,
+          _login_client(first['client']) as client, _login_client(admin_name) as admin):
+        visit = (datetime.now(timezone.utc) - timedelta(days=20)).replace(microsecond=0)
+        for actor, trainer in ((first, staff), (second, outsider)):
+            _confirm_visit(trainer, actor['client'], visit)
+            _wait_for_outbox_delivery(actor['client'], 1)
+            _wait_until(lambda: _engagement_summary(actor['client']), desc='scope summary')
+        assert client.put('/api/v1/messages/preferences', json={
+            'inbox_enabled': True, 'email_enabled': True, 'email_address': email}).status_code == 200
+        response = staff.post(path, json=data)
+        assert response.status_code == 201
+        campaign = response.json()['id']
+        try:
+            assert {item['client_id'] for item in staff.get(f'{path}/{campaign}/audience').json()['items']} == {first['client']}
+            assert outsider.patch(f'{path}/{campaign}', json={'status': 'active'}).status_code == 404
+            club = admin.post(path, json=data | {'scope': 'club'}).json()['id']
+            club_path = f'{path}/{club}/audience'
+            club_clients = {item['client_id'] for item in admin.get(club_path).json()['items']}
+            assert {first['client'], second['client']} <= club_clients
+            assert admin.patch(f"/api/v1/admin/accounts/{second['client']}", json={'disabled': True}).status_code == 200
+            assert second['client'] not in {item['client_id'] for item in admin.get(club_path).json()['items']}
+            queued = json.loads(_compose('exec', '-T', 'engagement', 'python', '-c', '''
+import json, sys
+from uuid import UUID
+from sqlalchemy import select
+from backend.engagement.campaigns import queue_due_campaign_messages, deliver_message_now
+from backend.engagement.clock import utc_now
+from backend.engagement.db import Session
+from backend.engagement.models import ActivitySummary, Campaign, Message
+from unittest.mock import patch
+cid, actor = map(UUID, sys.argv[1:])
+with Session() as db:
+    db.get(Campaign, cid).status = 'active'
+    db.get(ActivitySummary, actor).next_check_at = utc_now()
+    db.flush()
+    queue_due_campaign_messages(db)
+    rows = db.scalars(select(Message).where(Message.campaign_id == cid)).all()
+    assert len(rows) == 1 and rows[0].client_id == actor
+    mid = rows[0].id
+    with patch.dict('os.environ', {'CLIENTS_URL': 'http://127.0.0.1:1'}):
+        assert deliver_message_now(db, mid) == 'queued'
+    print(json.dumps(str(mid)))
+''', campaign, first['client']))
+            assert _mailpit_messages_for(email) == []
+            assignment = f"/api/v1/admin/staff/{first['staff']}/clients/{first['client']}"
+            assert admin.delete(assignment).status_code == 200
+            result = _compose('exec', '-T', 'engagement', 'python', '-c', '''
+import sys
+from uuid import UUID
+from backend.engagement.campaigns import deliver_message_now
+from backend.engagement.db import Session
+from backend.engagement.models import Message
+with Session() as db:
+    mid = UUID(sys.argv[1])
+    assert deliver_message_now(db, mid) == 'cancelled'
+    assert db.get(Message, mid).cancel_reason == 'SCOPE_REVOKED'
+print('cancelled')
+''', queued)
+            assert result == 'cancelled'
+            assert _mailpit_messages_for(email) == []
+        finally:
+            admin.patch(f'{path}/{campaign}', json={'status': 'paused'})

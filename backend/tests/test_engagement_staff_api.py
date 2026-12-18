@@ -74,7 +74,20 @@ def staff_api_client(engagement_session, monkeypatch):
             )
         raise AssertionError(f"Unexpected Clients URL: {url}")
 
+    def _mock_clients_post(url, *, json, headers, timeout):
+        assert url == "http://clients.internal/internal/v1/auth/campaign-scopes"
+        assert headers == {"X-Service-Key": "test-service-key"}
+        roles = dict(sessions.values())
+        items = []
+        for actor in json["actors"]:
+            actor_id = UUID(actor["actor_id"])
+            authorized = roles.get(actor_id) == ("admin" if actor["scope"] == "club" else "staff")
+            ids = staff_assignments.get(actor_id, []) if authorized else []
+            items.append(actor | {"authorized": authorized, "client_ids": [str(cid) for cid in ids]})
+        return httpx.Response(200, json={"items": items}, request=httpx.Request("POST", url))
+
     monkeypatch.setattr("backend.auth_client.httpx.get", _mock_clients_get)
+    monkeypatch.setattr("backend.auth_client.httpx.post", _mock_clients_post)
 
     def _override_db():
         with engagement_session() as session:
@@ -86,7 +99,7 @@ def staff_api_client(engagement_session, monkeypatch):
     def _as_actor(actor_id: UUID, role: str = "staff", assigned_clients: list[UUID] | None = None) -> dict[str, str]:
         token = f"tok-{uuid4()}"
         sessions[token] = (actor_id, role)
-        if role == "staff":
+        if role in ("staff", "admin"):
             staff_assignments[actor_id] = list(assigned_clients or [])
         return {"Cookie": f"{COOKIE}={token}"}
 
@@ -170,14 +183,13 @@ def test_engagement_main_mounts_all_routers(staff_api_client, monkeypatch):
 
 def test_staff_campaign_crud_and_validation(staff_api_client):
     client, session_factory, as_actor = staff_api_client
-    staff_headers = as_actor(uuid4(), role="staff")
-
     now_utc = datetime.now(timezone.utc)
     visit_15d_ago = now_utc - timedelta(days=15)
     future_check = now_utc + timedelta(days=2)
     past_check = now_utc - timedelta(hours=3)
     due_client_id = uuid4()
     past_client_id = uuid4()
+    staff_headers = as_actor(uuid4(), role="staff", assigned_clients=[due_client_id, past_client_id])
 
     with session_factory() as db:
         db.add(
@@ -430,7 +442,8 @@ def test_audience_and_deliveries_are_scoped_to_assigned_clients(staff_api_client
     client_2_unassigned = uuid4()
     client_3_early = uuid4()
 
-    staff_a_headers = as_actor(uuid4(), role="staff", assigned_clients=[client_1, client_3_early])
+    staff_a_id = uuid4()
+    staff_a_headers = as_actor(staff_a_id, role="staff", assigned_clients=[client_1, client_3_early])
     staff_b_headers = as_actor(uuid4(), role="staff", assigned_clients=[])
 
     now_utc = datetime.now(timezone.utc)
@@ -441,6 +454,8 @@ def test_audience_and_deliveries_are_scoped_to_assigned_clients(staff_api_client
     with session_factory() as db:
         campaign = Campaign(
             id=uuid4(),
+            owner_id=staff_a_id,
+            scope="assigned",
             name="14 дней без визита",
             status="active",
             absence_days_threshold=14,
@@ -562,10 +577,9 @@ def test_audience_and_deliveries_are_scoped_to_assigned_clients(staff_api_client
     assert aud_items[1]["early_signal"] is True
     assert aud_items[1]["reason_codes"] == ["BELOW_THRESHOLD", "EARLY_OWL_SIGNAL"]
 
-    # Audience preview for Staff B with no assigned clients is empty
+    # Audience preview for Staff B is restricted to their own campaigns
     aud_empty = client.get(f"/api/v1/staff/engagement/campaigns/{campaign_id}/audience", headers=staff_b_headers)
-    assert aud_empty.status_code == 200
-    assert aud_empty.json() == {"items": []}
+    assert aud_empty.status_code == 404
 
     # Deliveries for Staff A never include client_2_unassigned
     deliv_res = client.get("/api/v1/staff/engagement/deliveries", headers=staff_a_headers)
@@ -679,3 +693,91 @@ def test_patch_adding_channel_pulls_next_check_forward_and_preserves_already_due
         assert ensure_utc(s_future.next_check_at) < future_due
         # Already-due row was NOT modified by WHERE next_check_at > now_utc
         assert ensure_utc(s_past.next_check_at) == past_due
+
+
+def test_campaign_scope_preview_matches_queue(staff_api_client):
+    web, factory, as_actor = staff_api_client
+    a, b = uuid4(), uuid4()
+    staff_id, outsider_id = uuid4(), uuid4()
+    staff = as_actor(staff_id, assigned_clients=[a])
+    outsider = as_actor(outsider_id, assigned_clients=[b])
+    now = datetime.now(timezone.utc)
+    with factory.begin() as db:
+        for cid in (a, b):
+            db.add(ActivitySummary(client_id=cid, last_visit_id=uuid4(),
+                                   last_visited_at=now-timedelta(days=20), absence_period_key=str(uuid4()),
+                                   next_check_at=now))
+    path = '/api/v1/staff/engagement/campaigns'
+    data = {'name': 'Staff campaign', 'channels': ['inbox'], 'subject_template': 'Subject', 'body_template': 'Body'}
+    created = web.post(path, headers=staff, json=data)
+    assert created.status_code == 201
+    campaign_id = created.json()['id']
+    preview = web.get(f'{path}/{campaign_id}/audience', headers=staff)
+    assert {row['client_id'] for row in preview.json()['items']} == {str(a)}
+    with factory() as db:
+        created_ids = queue_due_campaign_messages(db, now=now)
+        assert {db.get(Message, mid).client_id for mid in created_ids} == {a}
+    assert created.json()['scope'] == 'assigned'
+    assert created.json()['owner_id'] == str(staff_id)
+    assert web.get(path, headers=outsider).json() == {'items': []}
+    assert web.patch(f'{path}/{campaign_id}', headers=outsider, json={'status': 'paused'}).status_code == 404
+    assert web.get(f'{path}/{campaign_id}/audience', headers=outsider).status_code == 404
+    assert web.post(path, headers=staff, json=data | {'scope': 'club'}).status_code == 403
+
+
+def test_admin_club_campaign_allows_active_clients(staff_api_client):
+    web, factory, as_actor = staff_api_client
+    a, b, inactive = uuid4(), uuid4(), uuid4()
+    admin_id = uuid4()
+    admin = as_actor(admin_id, role='admin', assigned_clients=[a, b])
+    now = datetime.now(timezone.utc)
+    with factory.begin() as db:
+        for cid in (a, b, inactive):
+            db.add(ActivitySummary(client_id=cid, last_visit_id=uuid4(),
+                                   last_visited_at=now-timedelta(days=20), absence_period_key=str(uuid4()),
+                                   next_check_at=now))
+    path = '/api/v1/staff/engagement/campaigns'
+    data = {'name': 'Club campaign', 'channels': ['inbox'], 'subject_template': 'Subject', 'body_template': 'Body'}
+    assert web.post(path, headers=admin, json=data).status_code == 403
+    response = web.post(path, headers=admin, json=data | {'scope': 'club'})
+    assert response.status_code == 201
+    assert response.json()['owner_id'] == str(admin_id)
+    cid = response.json()['id']
+    preview = web.get(f'{path}/{cid}/audience', headers=admin)
+    assert {item['client_id'] for item in preview.json()['items']} == {str(a), str(b)}
+    with factory() as db:
+        ids = queue_due_campaign_messages(db, now=now)
+        assert {db.get(Message, mid).client_id for mid in ids} == {a, b}
+
+
+def test_legacy_campaign_requires_explicit_admin_adoption(staff_api_client):
+    web, factory, as_actor = staff_api_client
+    owner_id = uuid4()
+    staff = as_actor(owner_id)
+    admin = as_actor(uuid4(), role='admin')
+    with factory.begin() as db:
+        campaign = Campaign(name='Legacy', status='paused', scope='legacy',
+                            pause_reason='LEGACY_SCOPE_UNASSIGNED', channels=['inbox'],
+                            subject_template='Subject', body_template='Body')
+        db.add(campaign)
+        db.flush()
+        message = Message(campaign_id=campaign.id, client_id=uuid4(), channel='inbox',
+                          absence_period_key='unknown-owner', status='queued', subject='Old', body='Old',
+                          reason_code='ABSENCE_THRESHOLD_REACHED')
+        db.add(message)
+        db.flush()
+        cid, mid = campaign.id, message.id
+    path = '/api/v1/staff/engagement/campaigns'
+    assert web.get(path, headers=staff).json() == {'items': []}
+    assert web.get(path, headers=admin).json()['items'][0]['pause_reason'] == 'LEGACY_SCOPE_UNASSIGNED'
+    assert web.patch(f'{path}/{cid}', headers=admin, json={'status': 'active'}).status_code == 403
+    data = {'scope': 'assigned', 'owner_id': str(owner_id), 'status': 'active'}
+    assert web.patch(f'{path}/{cid}', headers=staff, json=data).status_code == 404
+    assert web.patch(f'{path}/{cid}', headers=admin, json=data | {'scope': 'club'}).status_code == 403
+    result = web.patch(f'{path}/{cid}', headers=admin, json=data)
+    assert result.status_code == 200 and result.json()['scope'] == 'assigned'
+    assert result.json()['pause_reason'] is None
+    assert web.get(path, headers=staff).json()['items'][0]['id'] == str(cid)
+    with factory() as db:
+        assert db.get(Message, mid).status == 'cancelled'
+        assert db.get(Message, mid).cancel_reason == 'SCOPE_REVOKED'

@@ -8,6 +8,7 @@ from sqlalchemy import create_engine, event, select
 from sqlalchemy.pool import StaticPool
 
 from backend.engagement import db as engagement_db
+from backend.tests.campaign_helpers import CLUB_OWNER, install_club_scope
 from backend.engagement.campaigns import deliver_message_now, queue_due_campaign_messages
 from backend.engagement.clock import ensure_utc, make_period_key, next_midnight_utc
 from backend.engagement.ingestion import VisitConfirmedEvent, ingest_visit_confirmed
@@ -31,7 +32,8 @@ def engagement_session(monkeypatch):
         cursor.close()
 
     engagement_db.Base.metadata.create_all(engine)
-    factory = engagement_db.sessionmaker(engine, expire_on_commit=False)
+    clients = install_club_scope(monkeypatch)
+    factory = engagement_db.sessionmaker(engine, expire_on_commit=False, info={"active_clients": clients})
     try:
         yield factory
     finally:
@@ -40,12 +42,15 @@ def engagement_session(monkeypatch):
 
 def _seed_queued_messages(db, *, client_id=None, channels=None, email="demo@example.test"):
     cid = client_id or uuid4()
+    db.info["active_clients"].add(cid)
     v1 = uuid4()
     t1 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
     day_14 = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
 
     campaign = Campaign(
         id=uuid4(),
+        owner_id=CLUB_OWNER,
+        scope="club",
         name="14d retention",
         status="active",
         absence_days_threshold=14,
@@ -351,3 +356,45 @@ def test_deliver_message_now_default_mailer_fallback_invokes_smtp(engagement_ses
         db.refresh(email_msg)
         assert email_msg.status == "sent"
         assert captured == [("mailpit-test", 1025, "demo@example.test", "С возвращением в зал")]
+
+
+def test_scope_revoked_before_delivery(engagement_session):
+    sent = []
+    with engagement_session() as db:
+        cid, campaign, messages = _seed_queued_messages(db, channels=['email'])
+        db.info['active_clients'].remove(cid)
+        mid = messages['email'].id
+        assert deliver_message_now(db, mid, send_email=lambda *args: sent.append(args)) == 'cancelled'
+        assert db.get(Message, mid).cancel_reason == 'SCOPE_REVOKED'
+        assert sent == []
+
+
+def test_scope_fetch_unavailable_retries(engagement_session, monkeypatch):
+    import httpx
+    sent = []
+    with engagement_session() as db:
+        _cid, _campaign, messages = _seed_queued_messages(db, channels=['email'])
+        mid = messages['email'].id
+        def unavailable(*args, **kwargs):
+            raise httpx.ConnectError('Clients unavailable')
+        with monkeypatch.context() as blocked:
+            blocked.setattr('backend.auth_client.httpx.post', unavailable)
+            assert deliver_message_now(db, mid, send_email=lambda *args: sent.append(args)) == 'queued'
+            assert db.get(Message, mid).status == 'queued'
+            assert sent == []
+        assert deliver_message_now(db, mid, send_email=lambda *args: sent.append(args)) == 'sent'
+        assert len(sent) == 1
+
+
+def test_queued_legacy_campaign_stays_unsent(engagement_session):
+    sent = []
+    with engagement_session() as db:
+        _cid, campaign, messages = _seed_queued_messages(db, channels=['email'])
+        campaign.scope = 'legacy'
+        campaign.owner_id = None
+        campaign.status = 'paused'
+        campaign.pause_reason = 'LEGACY_SCOPE_UNASSIGNED'
+        db.commit()
+        mid = messages['email'].id
+        assert deliver_message_now(db, mid, send_email=lambda *args: sent.append(args)) == 'cancelled'
+        assert sent == []

@@ -90,10 +90,18 @@ class Campaign(Base):
     __table_args__ = (
         CheckConstraint("absence_days_threshold >= 1", name="ck_campaigns_threshold_positive"),
         CheckConstraint("status IN ('active', 'paused')", name="ck_campaigns_status"),
+        CheckConstraint(
+            "(scope = 'legacy' AND owner_id IS NULL AND status = 'paused') "
+            "OR (scope IN ('assigned', 'club') AND owner_id IS NOT NULL)",
+            name="ck_campaigns_scope_owner",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(160))
+    owner_id: Mapped[UUID | None] = mapped_column(nullable=True)
+    scope: Mapped[str] = mapped_column(String(16), default="legacy", server_default="legacy")
+    pause_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="active", server_default="active")
     absence_days_threshold: Mapped[int] = mapped_column(Integer, default=14, server_default="14")
     channels: Mapped[list[str]] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
