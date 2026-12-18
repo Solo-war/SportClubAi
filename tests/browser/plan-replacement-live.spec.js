@@ -30,6 +30,14 @@ path.write_text(json.dumps({**data, **data["replacement_demo"]}))
   compose('up', '-d', '--wait', 'training', 'gateway')
 }
 
+// This scenario writes fixture files inside the running services. Restore their
+// original image afterwards so the next live suite uses the standard catalog.
+test.afterEach(() => {
+  if (!liveProject) return
+  compose('up', '-d', '--no-deps', '--force-recreate', '--wait', 'catalog', 'training')
+  compose('restart', 'gateway')
+})
+
 function seedActors() {
   const suffix = randomUUID()
   const script = `

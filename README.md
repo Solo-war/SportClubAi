@@ -24,7 +24,7 @@ docker compose --profile ml-tools run --rm ml-trainer python -m backend.ml.train
 docker compose up -d --force-recreate --no-deps training engagement
 ```
 
-Синтетический каталог содержит учебные упражнения для целей силы нижней части тела и кардиовыносливости; при недостаточных данных об ограничениях требуется проверка. Модельный прогноз не запускает кампании: их отправка управляется действующими правилами и настройками. Учебные метрики не подтверждают качество на реальных клиентах. Производственные дополнение OWL-каталога и шаблоны требуют утверждённых источников и экспертной проверки. Синтетический режим сам по себе не использует OWL для каталога.
+Синтетический каталог содержит учебные упражнения для целей силы нижней части тела и кардиовыносливости, расписания на 1, 2 и 3 занятия в неделю, три уровня и разные наборы инвентаря и ограничений. При недостаточных данных требуется проверка. Модельный прогноз не запускает кампании: их отправка управляется действующими правилами и настройками. Учебные метрики не подтверждают качество на реальных клиентах. Производственные дополнение OWL-каталога и шаблоны требуют утверждённых источников и экспертной проверки. Синтетический режим сам по себе не использует OWL для каталога.
 
 Отдельный учебный OWL-стенд запускается командой `./scripts/start-owl-demo.sh` и доступен на `http://127.0.0.1:5488`. Он использует настоящую онтологию и учебные шаблоны; при недостающих сведениях требуется проверка специалистом. Это учебная демонстрация, а не утверждённый медицинский каталог.
 
@@ -39,9 +39,9 @@ docker compose -p sportclubai-owl-demo -f compose.yaml -f compose.owl-demo.yaml 
 
 Если клиент уже существует, его прежний пароль сохраняется.
 
-Учебные упражнения и разметка замен созданы для демонстрации; применение внешних данных требует проверки лицензий и источников. Android, нагрузочная устойчивость и качество моделей на реальных данных в текущей приёмке не проверялись.
+Учебные упражнения и разметка замен созданы для демонстрации. Применение внешних данных требует проверки лицензий и источников. Сведения о текущей приёмке, ограничениях Android и измерениях качества приведены в итоговом отчёте аудита.
 
-Учебный прототип ИИ-тренера спортивного клуба. Клиент заполняет анкету, получает и подтверждает план, записывает тренировку, может запросить замену упражнения, управляет настройками доставки и читает входящие сообщения. Сотрудник рассматривает запросы, подтверждает посещения, настраивает кампании вовлечённости и просматривает историю отправок.
+Учебный прототип ИИ-тренера спортивного клуба. Администратор создаёт и блокирует учётные записи, управляет назначениями тренеров и общеклубными кампаниями. Клиент заполняет анкету, получает и подтверждает план, записывает тренировку, может запросить замену упражнения, управляет настройками доставки и читает входящие сообщения. Сотрудник рассматривает запросы, подтверждает посещения, настраивает кампании вовлечённости и просматривает историю отправок.
 
 Проект использует Vue 3, FastAPI, PostgreSQL, Redis, Celery, Mailpit, Nginx и Docker Compose. Рабочая ветка зависит от используемой рабочей копии.
 
@@ -58,7 +58,7 @@ docker compose -p sportclubai-owl-demo -f compose.yaml -f compose.owl-demo.yaml 
    ```sh
    git clone https://github.com/Solo-war/SportClubAi.git
    cd SportClubAi
-   git switch feature/ontology-core
+   # Перейдите в согласованную ветку проекта.
    ```
 
 2. Создайте файл настроек.
@@ -183,52 +183,54 @@ docker compose up -d --no-deps --force-recreate gateway
 
 ## Проверки
 
-Для тестов на компьютере дополнительно нужны Python 3.12 и Node.js версии, указанной в `package.json`. Создайте отдельный тестовый Compose-проект и порт. Переменные паролей берутся из `.env`.
+Для локальной приёмки нужны Python 3.12, Node.js версии из `package.json`, Docker Compose и Chromium для Playwright. Установите зависимости в рабочей копии.
 
 ```sh
-export TEST_COMPOSE_PROJECT=sportclubai-questionnaire-test
-export WEB_PORT=5188
-export TEST_ORIGIN=http://127.0.0.1:5188
-export PUBLIC_ORIGIN="$TEST_ORIGIN"
-export DEMO_PASSWORD="$(sed -n 's/^DEMO_PASSWORD=//p' .env | tr -d '\r')"
-docker compose -p "$TEST_COMPOSE_PROJECT" up -d --build --wait
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install './backend[test,catalog,engagement]'
-python -m pytest backend/tests -q -rs
+python -m pip install './backend[test,catalog,engagement,ml]'
 npm ci
 npx playwright install chromium
-npx playwright test
-npm run build
-docker compose -p "$TEST_COMPOSE_PROJECT" down
 ```
 
-Для специального сквозного теста пересмотра нагрузки используйте отдельное имя проекта `sportclubai-load-test`, порт `5193`, `PLAN_CATALOG_SOURCE=synthetic` и `LOAD_ADJUSTMENT_POLICY=demo`, затем запустите `npx playwright test tests/browser/load-adjustment-live.spec.js --workers=1`. Для теста журнала и посещений предусмотрен проект `sportclubai-workout-test` и файл `tests/browser/workout-visits-live.spec.js`.
-
-Для сквозной проверки сервиса вовлечённости (`A09`–`A11`), интеллектуального удержания, СППР и `soft_return` (срез 3.5), outbox-релея, Celery Beat/Worker, Redis и Mailpit используйте отдельный проект `sportclubai-engagement-test`, порт `5194` и порт Mailpit `8026` (без переменной `MAILPIT_ORIGIN` модульные проверки `test_engagement_*.py`, `test_mamdani_and_soft_return.py` и `test_slice35_contracts.py` работают автономно, а `test_engagement_live.py`, `test_retention_intelligence_live.py` и `engagement-live.spec.js` пропускаются; браузерные тесты с моками для СППР и щадящего возврата — `tests/browser/retention-dss.spec.js` и `tests/browser/soft-return.spec.js`):
+Сценарий `check-isolated-stack.sh` создаёт новый синтетический Compose-проект с уникальными портами и секретами, проверяет метки томов, передаёт одинаковые настройки проверкам и после завершения удаляет созданные ресурсы. Имя уже существующего проекта отклоняется. Проверки можно запускать по одному файлу или целым набором.
 
 ```sh
-export TEST_COMPOSE_PROJECT=sportclubai-engagement-test
-export WEB_PORT=5194
-export TEST_ORIGIN=http://127.0.0.1:5194
-export PUBLIC_ORIGIN="$TEST_ORIGIN"
-export MAILPIT_PORT=8026
-export MAILPIT_ORIGIN=http://127.0.0.1:8026
-export PLAN_CATALOG_SOURCE=synthetic
-export DEMO_PASSWORD="$(sed -n 's/^DEMO_PASSWORD=//p' .env | tr -d '\r')"
-docker compose -p "$TEST_COMPOSE_PROJECT" up -d --build --wait
-python -m pytest backend/tests/test_engagement_live.py backend/tests/test_retention_intelligence_live.py -v -rs
-npx playwright test tests/browser/engagement-live.spec.js --workers=1
+./scripts/check-isolated-stack.sh .venv/bin/python -m pytest backend/tests -q -rs
+./scripts/check-isolated-stack.sh npx playwright test --workers=1
 npm run build
-docker compose -p "$TEST_COMPOSE_PROJECT" down -v
 ```
 
-Полный вывод OWL через Pellet проверяется отдельно в образе с JRE:
+Долгие проверки инициализации учебного набора создают собственные изолированные проекты. Запустите их отдельно.
 
 ```sh
-docker build --target ontology-verifier -f backend/Dockerfile -t sportclubai-ontology-verifier .
+RUN_ML_SEED_TEST=1 .venv/bin/python -m pytest backend/tests/test_ml_demo_seed.py -q -rs
+./scripts/check-isolated-stack.sh sh -ec './scripts/start-demo.sh; ./scripts/start-demo.sh'
+RUN_LOGIN_RATE_LIMIT_TEST=1 ./scripts/check-isolated-stack.sh .venv/bin/python -m pytest backend/tests/test_auth.py -k login_rate_limit -q
+```
+
+Полный вывод OWL через Pellet проверяется в образе с JRE.
+
+```sh
+docker build --build-arg INSTALL_ONTOLOGY=true --target ontology-verifier -f backend/Dockerfile -t sportclubai-ontology-verifier .
 docker run --rm sportclubai-ontology-verifier python -m pytest -p no:cacheprovider backend/tests/test_ontology_reasoning.py -q -rs
 ```
+
+## Учётные записи и Android
+
+Администратор создаётся отдельной командой после запуска локального стенда. Используйте уникальный пароль, переданный через окружение.
+
+```sh
+export ADMIN_USERNAME=admin
+read -rs ADMIN_PASSWORD
+export ADMIN_PASSWORD
+docker compose exec -T -e ADMIN_USERNAME -e ADMIN_PASSWORD clients python -m backend.clients.admin_api
+unset ADMIN_PASSWORD
+```
+
+Вход выполняется через `/app/login`. Кабинет администратора `/admin/accounts` позволяет создавать и блокировать клиентов и тренеров, менять пароли и назначать клиентов. Общеклубные кампании доступны в `/admin/campaigns`, тренеры видят свои кампании и назначенных клиентов. Старые кампании с неизвестным владельцем приостанавливаются до явного назначения области администратором.
+
+Инструкции по [Android WebView и Health Connect](docs/deploy/android.md) описывают локальную сборку и необходимый HTTPS-адрес. Клиент видит свои импортированные записи, может дать и отозвать согласие и удалить записи в журнале тренировок. Внешняя активность хранится отдельно от клубных визитов и выполненных назначений.
 
 ## Документы проекта
 
