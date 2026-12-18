@@ -120,7 +120,7 @@ def isolated_compose(tmp_path):
         compose("up", "-d", "--wait", "--build", "clients", "catalog", "training", "engagement")
         yield compose
     finally:
-        compose("down", "-v")
+        compose("--profile", "demo", "down", "-v")
 
 
 @pytest.mark.skipif(os.getenv("RUN_ML_SEED_TEST") != "1", reason="requires disposable Compose project")
