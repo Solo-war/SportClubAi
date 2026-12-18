@@ -12,6 +12,7 @@ import StaffVisitsView from './StaffVisitsView.vue'
 import MessagesView from './MessagesView.vue'
 import StaffCampaignsView from './StaffCampaignsView.vue'
 import StaffDeliveriesView from './StaffDeliveriesView.vue'
+import AdminAccountsView from './AdminAccountsView.vue'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -29,6 +30,9 @@ export const router = createRouter({
     { path: '/staff/training/reviews', component: StaffReviewsView },
     { path: '/staff/training/visits', component: StaffVisitsView },
     { path: '/staff/engagement/campaigns', component: StaffCampaignsView },
+    { path: '/admin/accounts', component: AdminAccountsView },
+    { path: '/admin/campaigns', component: StaffCampaignsView, props: { admin: true } },
+    { path: '/admin/deliveries', component: StaffDeliveriesView, props: { admin: true } },
     { path: '/staff/engagement/deliveries', component: StaffDeliveriesView },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

@@ -18,11 +18,19 @@ async function openCabinet() {
   }
 }
 
+async function openRole(session) {
+  sessionStorage.setItem('sportclubai.role', session.role)
+  if (session.role === 'staff') await router.replace('/staff/training/reviews')
+  else if (session.role === 'admin') await router.replace('/admin/accounts')
+  else await openCabinet()
+}
+
 onMounted(async () => {
   try {
-    await openCabinet()
+    await openRole(await api('/auth/session'))
   } catch (failure) {
-    if (failure.status !== 401) error.value = failure.message
+    if (failure.status === 401) sessionStorage.removeItem('sportclubai.role')
+    else error.value = failure.message
   } finally {
     pending.value = false
   }
@@ -33,9 +41,8 @@ async function login() {
   error.value = ''
   try {
     const session = await api('/auth/login', { method: 'POST', body: { username: username.value, password: password.value } })
-    sessionStorage.setItem('sportclubai.role', session.role)
-    if (session.role === 'staff') await router.replace('/staff/training/reviews')
-    else await openCabinet()
+    password.value = ''
+    await openRole(session)
   } catch (failure) {
     error.value = failure.message
   } finally {

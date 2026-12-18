@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from './api/client.js'
 
+const props = defineProps({ admin: Boolean })
 const router = useRouter()
 const campaigns = ref([])
 const deliveries = ref([])
@@ -117,7 +118,7 @@ function toggleDetails(id) {
 }
 
 onMounted(() => {
-  if (sessionStorage.getItem('sportclubai.role') !== 'staff') {
+  if (sessionStorage.getItem('sportclubai.role') !== (props.admin ? 'admin' : 'staff')) {
     router.replace('/app/login')
     return
   }
@@ -133,7 +134,7 @@ onBeforeUnmount(() => {
 <template>
   <main class="cabinet staff-deliveries">
     <header>
-      <p class="eyebrow">ИИ-тренер / сотрудник</p>
+      <p class="eyebrow">ИИ-тренер / {{ admin ? 'администратор' : 'сотрудник' }}</p>
       <h1>История отправок</h1>
       <p class="intro">Состояние сообщений по кампаниям, клиентам и попыткам доставки.</p>
     </header>
@@ -227,9 +228,10 @@ onBeforeUnmount(() => {
     </section>
 
     <nav class="staff-links" aria-label="Разделы сотрудника">
-      <RouterLink to="/staff/engagement/campaigns">Кампании</RouterLink>
-      <RouterLink to="/staff/training/visits">Подтверждённые посещения</RouterLink>
-      <RouterLink to="/staff/training/reviews">Проверка планов</RouterLink>
+      <RouterLink :to="admin ? '/admin/campaigns' : '/staff/engagement/campaigns'">Кампании</RouterLink>
+      <RouterLink v-if="admin" to="/admin/accounts">Учётные записи</RouterLink>
+      <RouterLink v-if="!admin" to="/staff/training/visits">Подтверждённые посещения</RouterLink>
+      <RouterLink v-if="!admin" to="/staff/training/reviews">Проверка планов</RouterLink>
     </nav>
   </main>
 </template>

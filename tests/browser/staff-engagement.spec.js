@@ -278,3 +278,26 @@ test('staff audience avoids contradictory badge for already-notified clients and
   await expect(loadMore).toHaveCount(0)
   expect(offsets).toEqual([0, 1])
 })
+
+test('retention paging and search use server-authorized pages', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('sportclubai.role', 'staff'))
+  await page.route('**/api/v1/staff/engagement/campaigns', route => route.fulfill({ json: { items: [] } }))
+  const calls = []
+  await page.route(/\/api\/v1\/staff\/engagement\/clients(?:\?.*)?$/, route => {
+    const query = new URL(route.request().url()).searchParams
+    calls.push(query)
+    const items = query.get('q') ? [] : [{ client_id: query.get('offset') === '50' ? 'second' : 'first', username: query.get('offset') === '50' ? 'Второй клиент' : 'Первый клиент', current_status: null }]
+    return route.fulfill({ json: { items, total: query.get('q') ? 0 : 51, has_more: !query.get('q') && !query.get('offset') } })
+  })
+  await page.goto('/staff/engagement/campaigns')
+  await expect(page.getByRole('heading', { name: 'Первый клиент' })).toBeVisible()
+  await page.getByRole('button', { name: 'Следующая' }).click()
+  await expect(page.getByRole('heading', { name: 'Второй клиент' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Первый клиент' })).toHaveCount(0)
+  expect(calls.at(-1).get('limit')).toBe('50')
+  await page.getByLabel('Поиск по клиентам').fill('чужой')
+  await page.getByRole('button', { name: 'Найти', exact: true }).click()
+  await expect(page.getByText('По запросу клиенты не найдены')).toBeVisible()
+  expect(calls.at(-1).get('offset')).toBe('0')
+  expect(calls.at(-1).get('q')).toBe('чужой')
+})

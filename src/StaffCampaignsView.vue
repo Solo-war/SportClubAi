@@ -4,7 +4,11 @@ import { useRouter } from 'vue-router'
 import { api } from './api/client.js'
 import StaffRetentionPanel from './StaffRetentionPanel.vue'
 
+const props = defineProps({ admin: Boolean })
 const router = useRouter()
+const owners = ref([])
+const legacyOwner = reactive({})
+const scopeLabels = { assigned: 'Клиенты назначенного тренера', club: 'Весь клуб', legacy: 'Область не назначена' }
 const campaigns = ref([])
 const loading = ref(true)
 const submitting = ref(false)
@@ -71,9 +75,10 @@ async function loadCampaigns() {
   error.value = null
   retryAction.value = null
   try {
-    const data = await api('/staff/engagement/campaigns')
+    const [data, accounts] = await Promise.all([api('/staff/engagement/campaigns'), props.admin ? api('/admin/accounts') : null])
     if (current !== operation) return
     campaigns.value = Array.isArray(data) ? data : (data.items ?? [])
+    owners.value = (accounts?.items ?? []).filter(account => !account.disabled_at && ['staff', 'admin'].includes(account.role))
   } catch (failure) {
     if (current !== operation) return
     if (!(await handleUnauthorized(failure))) {
@@ -95,6 +100,7 @@ async function createCampaign() {
     const created = await api('/staff/engagement/campaigns', {
       method: 'POST',
       body: {
+        ...(props.admin ? { scope: 'club' } : {}),
         name: form.name.trim(),
         status: form.status,
         absence_days_threshold: Number(form.absence_days_threshold),
@@ -147,6 +153,25 @@ async function toggleStatus(campaign) {
   }
 }
 
+async function assignLegacy(campaign) {
+  const owner = owners.value.find(account => account.id === legacyOwner[campaign.id])
+  if (!owner || togglingId.value) return
+  togglingId.value = campaign.id
+  error.value = null
+  try {
+    const updated = await api(`/staff/engagement/campaigns/${encodeURIComponent(campaign.id)}`, {
+      method: 'PATCH', body: { owner_id: owner.id, scope: owner.role === 'admin' ? 'club' : 'assigned' },
+    })
+    campaigns.value = campaigns.value.map(item => item.id === campaign.id ? updated : item)
+    notice.value = 'Область кампании назначена'
+  } catch (failure) {
+    if (!(await handleUnauthorized(failure))) {
+      error.value = failure
+      retryAction.value = () => assignLegacy(campaign)
+    }
+  } finally { togglingId.value = null }
+}
+
 async function previewAudience(campaign) {
   audienceLoading.value = { ...audienceLoading.value, [campaign.id]: true }
   audienceError.value = { ...audienceError.value, [campaign.id]: null }
@@ -166,7 +191,7 @@ async function previewAudience(campaign) {
 }
 
 onMounted(() => {
-  if (sessionStorage.getItem('sportclubai.role') !== 'staff') {
+  if (sessionStorage.getItem('sportclubai.role') !== (props.admin ? 'admin' : 'staff')) {
     router.replace('/app/login')
     return
   }
@@ -181,7 +206,7 @@ onBeforeUnmount(() => {
 <template>
   <main class="cabinet staff-campaigns">
     <header>
-      <p class="eyebrow">ИИ-тренер / сотрудник</p>
+      <p class="eyebrow">ИИ-тренер / {{ admin ? 'администратор' : 'сотрудник' }}</p>
       <h1>Кампании вовлечённости</h1>
       <p class="intro">Настройка автоматических напоминаний и просмотр расчётной аудитории.</p>
     </header>
@@ -196,10 +221,11 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <StaffRetentionPanel @apply-draft="applyCampaignDraft" />
+    <StaffRetentionPanel v-if="!admin" @apply-draft="applyCampaignDraft" />
 
     <section aria-labelledby="create-campaign-title">
       <h2 id="create-campaign-title">Новая кампания</h2>
+      <p>{{ admin ? 'Область новой кампании — весь клуб.' : 'Область новой кампании — ваши назначенные клиенты.' }}</p>
       <form class="form-panel" @submit.prevent="createCampaign">
         <label>
           Название кампании
@@ -261,12 +287,24 @@ onBeforeUnmount(() => {
             {{ campaign.status === 'active' ? 'Активна' : 'Приостановлена' }}
           </span>
         </div>
+        <p v-if="campaign.scope"><strong>Область:</strong> {{ scopeLabels[campaign.scope] }}</p>
+        <p v-if="campaign.owner_id"><strong>Владелец:</strong> {{ owners.find(owner => owner.id === campaign.owner_id)?.username ?? campaign.owner_id }}</p>
+        <p v-if="campaign.pause_reason" role="status">{{ campaign.pause_reason === 'LEGACY_SCOPE_UNASSIGNED' ? 'Требуется назначить владельца и область кампании' : campaign.pause_reason }}</p>
         <p><strong>Порог:</strong> {{ campaign.absence_days_threshold }} дн. · <strong>Каналы:</strong> {{ formatChannels(campaign.channels) }}</p>
         <p><strong>Заголовок:</strong> {{ campaign.subject_template }}</p>
         <p>{{ campaign.body_template }}</p>
         <p v-if="campaign.action_path"><strong>Действие:</strong> <code>{{ campaign.action_path }}</code></p>
 
-        <div class="form-actions">
+        <form v-if="admin && campaign.scope === 'legacy'" class="form-panel" @submit.prevent="assignLegacy(campaign)">
+          <label>Владелец прежней кампании
+            <select v-model="legacyOwner[campaign.id]" required>
+              <option value="" disabled>Выберите владельца</option>
+              <option v-for="owner in owners" :key="owner.id" :value="owner.id">{{ owner.username }} — {{ owner.role === 'admin' ? 'весь клуб' : 'назначенные клиенты' }}</option>
+            </select>
+          </label>
+          <button type="submit" :disabled="!legacyOwner[campaign.id] || !!togglingId">Назначить область</button>
+        </form>
+        <div v-if="campaign.scope !== 'legacy'" class="form-actions">
           <button type="button" :disabled="togglingId === campaign.id" @click="toggleStatus(campaign)">
             {{ campaign.status === 'active' ? 'Приостановить' : 'Возобновить' }}
           </button>
@@ -302,9 +340,10 @@ onBeforeUnmount(() => {
     </section>
 
     <nav class="staff-links" aria-label="Разделы сотрудника">
-      <RouterLink to="/staff/engagement/deliveries">История отправок</RouterLink>
-      <RouterLink to="/staff/training/visits">Подтверждённые посещения</RouterLink>
-      <RouterLink to="/staff/training/reviews">Проверка планов</RouterLink>
+      <RouterLink :to="admin ? '/admin/deliveries' : '/staff/engagement/deliveries'">История отправок</RouterLink>
+      <RouterLink v-if="admin" to="/admin/accounts">Учётные записи</RouterLink>
+      <RouterLink v-if="!admin" to="/staff/training/visits">Подтверждённые посещения</RouterLink>
+      <RouterLink v-if="!admin" to="/staff/training/reviews">Проверка планов</RouterLink>
     </nav>
   </main>
 </template>

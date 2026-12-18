@@ -1,4 +1,33 @@
+<script setup>
+import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { api } from './api/client.js'
+
+const route = useRoute()
+const loggingOut = ref(false)
+const logoutError = ref('')
+const showLogout = computed(() => route.path !== '/app/login' &&
+  /^(\/app\/|\/staff\/|\/admin\/)/.test(route.path) && Boolean(sessionStorage.getItem('sportclubai.role')))
+
+async function logout() {
+  loggingOut.value = true
+  logoutError.value = ''
+  try {
+    await api('/auth/logout', { method: 'POST' })
+    sessionStorage.removeItem('sportclubai.role')
+    window.location.replace('/app/login')
+  } catch (failure) {
+    logoutError.value = failure.message
+    loggingOut.value = false
+  }
+}
+</script>
+
 <template>
+  <div v-if="showLogout" class="session-actions">
+    <button type="button" :disabled="loggingOut" @click="logout">Выйти</button>
+    <p v-if="logoutError" role="alert">{{ logoutError }}</p>
+  </div>
   <RouterView />
 </template>
 
@@ -34,6 +63,14 @@ body {
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   line-height: 1.5;
 }
+
+.session-actions {
+  width: min(100% - 2rem, 46rem);
+  margin: 1rem auto 0;
+  text-align: right;
+}
+.session-actions button { padding: .5rem 1rem; }
+.session-actions [role='alert'] { color: var(--danger); }
 
 .cabinet {
   width: min(100% - 2rem, 46rem);

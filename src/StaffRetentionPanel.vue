@@ -9,6 +9,12 @@ const router = useRouter()
 const clients = ref([])
 const loading = ref(true)
 const error = ref(null)
+const search = ref('')
+const appliedSearch = ref('')
+const offset = ref(0)
+const total = ref(0)
+const hasMore = ref(false)
+const pageSize = 50
 let operation = 0
 
 const priorInput = reactive({})
@@ -152,19 +158,34 @@ async function loadClients() {
   loading.value = true
   error.value = null
   try {
-    const data = await api('/staff/engagement/clients')
+    const query = new URLSearchParams({ limit: String(pageSize), offset: String(offset.value), q: appliedSearch.value })
+    const data = await api('/staff/engagement/clients' + (offset.value || appliedSearch.value ? `?${query}` : ''))
     if (current !== operation) return
     const items = Array.isArray(data) ? data : (data.items ?? [])
     items.forEach(initClientControls)
     clients.value = items
+    total.value = data.total ?? items.length
+    hasMore.value = Boolean(data.has_more)
   } catch (failure) {
     if (current !== operation) return
+    clients.value = []
     if (!(await handleUnauthorized(failure))) {
       error.value = failure
     }
   } finally {
     if (current === operation) loading.value = false
   }
+}
+
+function findClients() {
+  appliedSearch.value = search.value.trim()
+  offset.value = 0
+  void loadClients()
+}
+
+function changePage(delta) {
+  offset.value = Math.max(0, offset.value + delta * pageSize)
+  void loadClients()
 }
 
 function mergeUpdatedRisk(clientId, data) {
@@ -303,6 +324,10 @@ onBeforeUnmount(() => {
       <button type="button" :disabled="loading" @click="loadClients">Обновить список</button>
     </div>
 
+    <form class="form-panel" @submit.prevent="findClients">
+      <label>Поиск по клиентам <input v-model="search" maxlength="100" placeholder="Логин или идентификатор" /></label>
+      <button type="submit" :disabled="loading">Найти</button>
+    </form>
     <p v-if="loading" role="status">Загружаем статусы клиентов…</p>
     <div v-else-if="error" class="form-panel error-panel" role="alert">
       <p>{{ error.message }}</p>
@@ -310,11 +335,17 @@ onBeforeUnmount(() => {
         <button type="button" @click="loadClients">Повторить</button>
       </div>
     </div>
-    <p v-else-if="!clients.length" class="empty-state">Назначенных клиентов пока нет</p>
+    <p v-else-if="!clients.length" class="empty-state">{{ appliedSearch ? 'По запросу клиенты не найдены' : 'Назначенных клиентов пока нет' }}</p>
+    <nav v-if="!loading && !error && (offset || hasMore)" class="form-actions" aria-label="Страницы клиентов">
+      <button type="button" :disabled="offset === 0" @click="changePage(-1)">Предыдущая</button>
+      <span>{{ offset + 1 }}–{{ offset + clients.length }} из {{ total }}</span>
+      <button type="button" :disabled="!hasMore" @click="changePage(1)">Следующая</button>
+    </nav>
 
-    <article v-for="client in clients" :key="client.client_id" class="form-panel client-card">
+    <article v-for="client in (!loading && !error ? clients : [])" :key="client.client_id" class="form-panel client-card">
       <div class="client-head">
-        <h3>{{ client.client_id }}</h3>
+        <h3>{{ client.username ?? client.client_id }}</h3>
+        <p v-if="client.username" class="risk-meta">{{ client.client_id }}</p>
         <div class="badge-group">
           <span v-if="client.data_origin === 'synthetic_v1'" class="status-badge">Учебный клиент</span>
           <span class="status-badge" :class="statusMeta(client).cls">
