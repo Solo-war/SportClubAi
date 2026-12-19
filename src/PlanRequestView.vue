@@ -287,7 +287,7 @@ watch(() => route.fullPath, () => {
     </button>
 
     <template v-if="result">
-      <p v-if="result.input_versions?.dataset_origin === 'educational_fixture'">Учебные данные каталога: результат требует проверки специалистом.</p>
+      <p v-if="result.input_versions?.dataset_origin === 'educational_fixture'" class="form-panel educational-notice">Учебные данные каталога: результат требует проверки специалистом.</p>
       <p v-if="result.confirmation"><RouterLink to="/app/plans/current">План подтверждён. Открыть текущий план</RouterLink></p>
       <section v-if="result.mode === 'soft_return' && result.soft_return" class="form-panel diagnostics" aria-label="Расчёт щадящего возврата">
         <h2>Расчёт щадящего возврата</h2>
@@ -422,6 +422,7 @@ watch(() => route.fullPath, () => {
 .sessions > li { padding: .8rem 1rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface-elevated); }
 .sessions ul { margin-top: .35rem; }
 .diagnostics { margin-block: 1rem; }
+.educational-notice { margin-block: 1rem; border-left: 4px solid var(--accent); color: var(--text-primary); font-weight: 600; }
 .diagnostics ul { display: grid; gap: .65rem; margin: 0; padding: 0; list-style: none; }
 .diagnostics li { padding: .75rem 1rem; border: 1px solid var(--border); border-left-width: 4px; border-radius: .65rem; background: var(--surface-elevated); overflow-wrap: anywhere; }
 .diagnostics code { white-space: normal; overflow-wrap: anywhere; }

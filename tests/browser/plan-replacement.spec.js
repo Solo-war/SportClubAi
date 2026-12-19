@@ -115,3 +115,79 @@ test('stale replacement generation asks for a position from the current plan', a
   await expect(page).toHaveURL(/\/app\/plans\/current$/)
   expect(submissions).toBe(1)
 })
+
+test('replacement shows ML and fallback method labels with informational non-medical criteria', async ({ page }) => {
+  const response = {
+    ...replacement(),
+    review: null,
+    diagnostics: [],
+    options: [
+      {
+        option_id: 'option-ml',
+        template_level: 'beginner',
+        explanation: {
+          preferred_session_minutes: 25,
+          total_preference_distance: 0,
+          template_level_distance: 0,
+          ranking_source: 'ml',
+          ml_model_version: 'replacement-synthetic-abc123',
+          ml_data_source: 'synthetic_v1',
+          ml_data_as_of: '2026-12-18T00:00:00Z',
+          decision: {
+            policy_version: 'training-dss-ahp-v1',
+            criteria: { duration_distance: 0.1, level_distance: 0 },
+            weights: { duration_distance: 0.6667, level_distance: 0.3333 },
+            contributions: { duration_distance: 0.6, level_distance: 0.3333 },
+            score: 0.9333,
+            pareto: true,
+            alternate_score: 0.9667,
+            leader_changes: false,
+            pareto_excluded_count: 0,
+          },
+        },
+        sessions: [{ weekday: 2, estimated_total_minutes: 25, positions: [{ exercise_iri: 'urn:exercise:lunge', display_name: 'Выпад' }] }],
+      },
+      {
+        option_id: 'option-fallback',
+        template_level: 'intermediate',
+        explanation: {
+          preferred_session_minutes: 25,
+          total_preference_distance: 10,
+          template_level_distance: 1,
+          ranking_source: 'fallback',
+          decision: {
+            policy_version: 'training-dss-ahp-v1',
+            criteria: { duration_distance: 0.4, level_distance: 0.5 },
+            weights: { duration_distance: 0.6667, level_distance: 0.3333 },
+            contributions: { duration_distance: 0.4, level_distance: 0.1667 },
+            score: 0.5667,
+            pareto: false,
+            alternate_score: 0.5333,
+            leader_changes: false,
+            pareto_excluded_count: 0,
+          },
+        },
+        sessions: [{ weekday: 2, estimated_total_minutes: 35, positions: [{ exercise_iri: 'urn:exercise:step', display_name: 'Зашагивание' }] }],
+      },
+    ],
+  }
+
+  await page.route('**/api/v1/plans/requests/request-1', (route) => route.fulfill({ json: response }))
+  await page.goto('/app/plans/requests/request-1')
+
+  const mlCard = page.locator('article').filter({ has: page.getByRole('heading', { name: 'Вариант на 25 минут' }) })
+  const fallbackCard = page.locator('article').filter({ has: page.getByRole('heading', { name: 'Вариант на 35 минут' }) })
+
+  await expect(mlCard.getByText('Обученная модель ранжирования замен (ML)', { exact: false })).toBeVisible()
+  await expect(mlCard.getByText('Обучение на синтетических данных', { exact: false })).toBeVisible()
+  await expect(mlCard.getByText('не является медицинской рекомендацией', { exact: false })).toBeVisible()
+  await expect(mlCard.getByText('Исключено доминируемых вариантов по Парето', { exact: false })).toHaveCount(0)
+
+  await mlCard.getByText('Критерии сравнения и веса').click()
+  await expect(mlCard.getByText('Отклонение длительности')).toBeVisible()
+  await expect(mlCard.getByText(/Вес 66,7\s?%/)).toBeVisible()
+
+  await expect(fallbackCard.getByText('Резервная сортировка по длительности и уровню', { exact: false })).toBeVisible()
+  await expect(fallbackCard.getByText('не является медицинской рекомендацией', { exact: false })).toBeVisible()
+  await expect(fallbackCard.getByText('Доминируемый по Парето запасной вариант')).toBeVisible()
+})
