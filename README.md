@@ -234,6 +234,10 @@ unset ADMIN_PASSWORD
 
 ## Документы проекта
 
+- [Статус завершения аудита и матрица приёмки (19 декабря 2026)](docs/project/2026-12-18-audit-completion-status.md)
+- [Отчёт оценки учебных ML-моделей, Мамдани и Байеса](docs/project/ml-evaluation.md)
+- [Замеры производительности удержания (100 и 1 000 клиентов)](docs/project/performance.md)
+- [Комплект передачи и отложенные этапы](docs/project/release-checklist.md)
 - [Архитектура и границы сервисов](AI_Trainer_Implementation_Context_Consolidated/docs/project/ARCHITECTURE.md)
 - [Продуктовые сценарии](AI_Trainer_Implementation_Context_Consolidated/docs/project/PRODUCT.md)
 - [Состояние проекта на 11 декабря 2026 года](docs/project/2026-12-11-project-status.md)
