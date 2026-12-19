@@ -23,6 +23,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
 import java.net.URI
 
@@ -30,6 +33,7 @@ class MainActivity : Activity() {
     private val origin = URI(BuildConfig.SPORTCLUB_BASE_URL)
     private lateinit var root: LinearLayout
     private lateinit var toolbar: LinearLayout
+    private val toolbarActions = mutableListOf<Button>()
     private lateinit var webView: WebView
     private lateinit var status: TextView
     private lateinit var retry: Button
@@ -49,10 +53,16 @@ class MainActivity : Activity() {
             }
         }
         toolbar = LinearLayout(this).apply {
-            addView(action("Войти") { navigate("$origin/app/login") })
-            addView(action("План") { navigate("$origin/app/plans/current") })
-            addView(action("Сообщения") { navigate("$origin/app/messages") })
-            addView(action("Выйти", ::logout))
+            orientation = LinearLayout.VERTICAL
+            addView(LinearLayout(this@MainActivity).apply {
+                addView(action("Войти") { navigate("$origin/app/login") })
+                addView(action("План") { navigate("$origin/app/plans/current") })
+                addView(action("Сообщения") { navigate("$origin/app/messages") })
+            })
+            addView(LinearLayout(this@MainActivity).apply {
+                addView(action("Health Connect") { startActivity(Intent(this@MainActivity, ActivityImportActivity::class.java)) })
+                addView(action("Выйти", ::logout))
+            })
         }
         status = TextView(this).apply {
             tag = "status"
@@ -83,6 +93,7 @@ class MainActivity : Activity() {
         isAllCaps = false
         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         setOnClickListener { onClick() }
+        toolbarActions.add(this)
     }
 
     @Suppress("SetJavaScriptEnabled") // Only exact-origin pages are allowed; no native JavaScript bridge.
@@ -221,7 +232,19 @@ class MainActivity : Activity() {
     private fun logout() {
         if (signingOut) return
         signingOut = true
-        for (index in 0 until toolbar.childCount) toolbar.getChildAt(index).isEnabled = false
+        toolbarActions.forEach { it.isEnabled = false }
+        val api = ActivityImportApi()
+        api.currentCookie()?.let { cookie ->
+            // Revoke the session captured at logout, even if a new login begins while the server responds.
+            CoroutineScope(Dispatchers.Main.immediate).launch {
+                try {
+                    api.logout(cookie)
+                } catch (_: Exception) {
+                    if (!isDestroyed) Toast.makeText(this@MainActivity,
+                        "Сессия на устройстве удалена. Сервер не подтвердил выход.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         retry.visibility = View.GONE
         status.text = "Выход…"
         status.visibility = View.VISIBLE
@@ -232,7 +255,7 @@ class MainActivity : Activity() {
             if (isFinishing || isDestroyed) return@removeAllCookies
             createWebView()
             signingOut = false
-            for (index in 0 until toolbar.childCount) toolbar.getChildAt(index).isEnabled = true
+            toolbarActions.forEach { it.isEnabled = true }
             navigate("$origin/app/login")
         }
     }

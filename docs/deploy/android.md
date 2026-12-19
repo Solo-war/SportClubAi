@@ -1,6 +1,6 @@
-# Android SportClubAI (Task 16)
+# Android SportClubAI (Task 16 & Task 17)
 
-Kotlin Activity открывает существующее Vue-приложение на `/app` через системный WebView. Минимальная версия Android 9 (API 28). Встроенные кнопки открывают вход в кабинет, текущий план, сообщения и выход. Для возврата используется история WebView.
+Kotlin Activity открывает существующее Vue-приложение на `/app` через системный WebView и предоставляет отдельный нативный экран импорта активности из Health Connect (`ActivityImportActivity`). Минимальная версия Android 9 (API 28). Встроенные кнопки открывают вход в кабинет, текущий план, сообщения, экран Health Connect и выход. Для возврата используется история WebView.
 
 ## Сборка
 
@@ -27,8 +27,16 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - Разрешён HTTPS origin с точным host и effective port, разделами `/app` и `/api/v1`. Ресурсы Vite `/assets` и `/favicon.ico` загружаются с этого же origin. Staff-маршруты вне `/app` открываются системным браузером.
 - Внешние HTTP(S) ссылки передаются браузеру через `ACTION_VIEW` без передачи cookies и дополнительных заголовков. WebView блокирует произвольные схемы и сторонние ресурсы, отключает доступ к файлам и content providers, mixed content и сторонние cookies. SSL error всегда отменяет загрузку. JavaScript используется без native bridge. [Проверка URL WebView](https://developer.android.com/privacy-and-security/risks/unsafe-uri-loading).
 - При ошибке загрузки главной страницы показывается понятный статус и кнопка повторной попытки. Ошибки клиентских API в уже открытом приложении обрабатываются имеющимися Vue-компонентами.
-- Кнопка «Выйти» очищает локальные cookies, кэш, историю и web storage и пересоздаёт WebView. Серверный endpoint выхода отсутствует в baseline Task 16, поэтому действие завершает локальную сессию на устройстве. Серверный TTL сессии управляется Clients.
+- Кнопка «Выйти» отправляет `POST /api/v1/auth/logout` на точный HTTPS origin для отзыва текущей сессии, очищает локальные cookies, кэш, историю и web storage и пересоздаёт WebView. Серверный TTL сессии управляется Clients.
 - Android WebView проверяет исходный URL подресурса в `shouldInterceptRequest`, но не вызывает его повторно для redirect подресурса. Сайт должен отдавать собственные ресурсы без перенаправления на неподконтрольные origin и поддерживать серверную политику безопасности контента. Внешние переходы верхнего уровня блокируются внутри WebView, браузер получает только валидный HTTP(S) URL.
+
+## Импорт активности из Health Connect (Task 17)
+
+- Запрашиваются только разрешения чтения `android.permission.health.READ_EXERCISE` и `android.permission.health.READ_STEPS`. Данные пульса, маршрута (GPS) и иные медицинские показатели не запрашиваются и не читаются.
+- Экран `ActivityImportActivity` работает нативно без добавления JavaScript bridge в WebView. Подготовка (`prepare`) и подтверждённая отправка (`send`) выполняются только по явному действию пользователя после проверки активного серверного согласия.
+- Перед чтением записей за последние 30 дней, на каждой странице чтения и перед отправкой каждого пакета (до 100 записей) повторно проверяются статус провайдера, `getGrantedPermissions()`, неизменность отпечатка сессии (`sportclub_session`) и актуальная версия согласия (`consent_version`).
+- `ActivityImportApi` проверяет exact-origin HTTPS через `NavigationPolicy.isInternal(uri, origin)`, отключает автоматические редиректы (`instanceFollowRedirects = false`), валидирует единственный токен `sportclub_session` и обращается только к `/api/v1/clients/me/activity-import/consent` (`GET`/`POST`/`DELETE`), `/api/v1/workouts/imported-activity` (`POST`/`DELETE`) и `/api/v1/auth/logout` (`POST`).
+- Пользователь может отдельно отозвать серверное согласие, отозвать системные разрешения Health Connect и удалить ранее импортированные записи. Импорт не создаёт клубные визиты или тренировки.
 
 ## Проверка на устройстве (A12)
 
@@ -55,3 +63,13 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | `./gradlew connectedDebugAndroidTest` | Exit 1, 51 с, `DeviceException: No connected devices!`, `device_acceptance_pending`. Эмулятор не установлен |
 
 Тесты политики написаны до реализации, но отдельный RED-прогон не выполнен. APK с `sportclubai.invalid` подтверждает техническую сборку; для проверки реального кабинета требуется отдельный тестовый HTTPS origin. CI и релизное развёртывание отложены.
+
+## Локальный протокол Task 17 от 19.12.2026 (Windows)
+
+| Проверка | Результат |
+| --- | --- |
+| Инструменты | Android Studio JBR OpenJDK 21.0.10 (`kotlin.jvmToolchain(17)`), Gradle 8.11.1, Android SDK Platform 36, Build Tools 35.0.0 |
+| `.\gradlew.bat --no-daemon testDebugUnitTest assembleDebug` | `BUILD SUCCESSFUL` (41/41 задач); `app-debug.apk` собран (10 954 050 байт) |
+| JVM unit-тесты (`testDebugUnitTest`) | PASS: 13/13 тестов, 0 failures, 0 skips (`HealthConnectManagerTest`: 9/9, `NavigationPolicyTest`: 4/4) |
+| Инварианты безопасности | Подтверждены: только `READ_EXERCISE` и `READ_STEPS`, нет JS bridge, exact-origin HTTPS проверка перед отправкой cookie, повторная проверка `getGrantedPermissions()` перед чтением и каждым пакетом, совпадение путей с `backend/clients/activity_consent.py` и `backend/training/imported_activity.py` |
+| Приёмка на физическом устройстве с Health Connect и HTTPS-стендом | `device_acceptance_pending` (отложено в Task 20) |
