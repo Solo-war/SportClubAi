@@ -332,7 +332,8 @@ with TemporaryDirectory() as directory, TestClient(app) as client:
     artifact.write_text(sys.argv[2])
     primary = post(client, requests, "primary-with-model", {"mode": "new_plan"})
     assert [option["sessions"][0]["estimated_total_minutes"] for option in primary["options"]] == [25, 35]
-    assert all("ranking_source" not in option["explanation"] for option in primary["options"])
+    assert all(option["explanation"]["ranking_source"] == "dss" for option in primary["options"])
+    assert all("ml_model_version" not in option["explanation"] for option in primary["options"])
 
     post(client, f"{requests}/{primary['request_id']}/confirm", "publish-primary", {
         "option_id": primary["options"][0]["option_id"],

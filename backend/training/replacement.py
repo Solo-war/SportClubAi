@@ -10,6 +10,7 @@ from backend.plan_contract import (
     PlanSession, PlanTemplate, Slot, TemplateCatalog,
 )
 from backend.training.calculation import LEVELS, REASON_RANK, estimate_position_minutes, matching_templates, position_diagnostic
+from backend.training.decision import attach_replacement_decision_notes
 from backend.training.ml_replacement import load_replacement_model, rank_replacements
 from backend.training.models import Plan, PlanItem, PlanSessionRow, PlanVersion
 from backend.training.validation import validate_saved_plan
@@ -179,7 +180,8 @@ def calculate_replacement(
                                  candidate_templates=candidate_templates)
     model = load_replacement_model() if result.options else None
     ordered, ranking_source = rank_replacements(result.options, context, model)
-    result.options = ordered[:3]
+    annotated = attach_replacement_decision_notes(ordered, context)
+    result.options = annotated[:3]
     for option in result.options:
         option.explanation.ranking_source = ranking_source
         if ranking_source == "ml":

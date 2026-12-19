@@ -4,6 +4,7 @@ from backend.plan_contract import (
     Calculation, Candidate, CatalogEvaluation, Diagnostic, Explanation, PlanAnswers,
     PlanContext, PlanOption, PlanPosition, PlanSession, PlanTemplate, Prescription, Slot, TemplateCatalog,
 )
+from backend.training.decision import option_rank_key, rank_plan_options
 
 LEVELS = ("beginner", "intermediate", "experienced")
 REASONS = (
@@ -70,12 +71,7 @@ def candidate_diagnostic(context: PlanContext, slot_focus: str, candidate: Candi
 
 
 def rank(option: PlanOption):
-    return (
-        option.explanation.total_preference_distance or 0,
-        option.explanation.template_level_distance,
-        option.template_key,
-        tuple(position.exercise_iri for position in option.sessions[0].positions),
-    )
+    return option_rank_key(option)
 
 
 def option_for(context: PlanContext, template: PlanTemplate, positions: list[PlanPosition], total: int):
@@ -148,7 +144,7 @@ def calculate_plan(context: PlanContext, templates: TemplateCatalog, catalog: Ca
     for option in sorted(options, key=rank):
         fingerprint = tuple(session.model_dump_json() for session in option.sessions)
         unique.setdefault(fingerprint, option)
-    ordered = list(unique.values())[:3]
+    ordered = rank_plan_options(list(unique.values()), context)
     if not ordered and not diagnostics:
         diagnostic = Diagnostic(exercise_iri=None, status="excluded", code="NO_TEMPLATE_FOR_GOAL")
         diagnostics[diagnostic.model_dump_json()] = diagnostic

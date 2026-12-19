@@ -136,14 +136,38 @@ class PlanSession(BaseModel):
     positions: list[PlanPosition] = Field(min_length=1)
 
 
+class DecisionSummary(BaseModel):
+    """Multi-criteria AHP and Pareto explanation attached to a plan option.
+
+    `criteria` stores normalized cost values in [0, 1] (lower is better).
+    `weights` stores normalized AHP weights summing to 1.0 over active criteria.
+    `contributions` stores each criterion's utility contribution `weight * (1 - cost)`,
+    summing to `score = 1 - sum(weight * cost)`.
+    `pareto` is True iff no other eligible option dominates this option across active criteria.
+    `pareto_excluded_count` is the count of Pareto-dominated options omitted outside the
+    returned top-3 list (always 0 for replacement options, where Pareto never excludes alternatives).
+    """
+
+    policy_version: str
+    criteria: dict[str, float]
+    weights: dict[str, float]
+    contributions: dict[str, float]
+    score: float
+    pareto: bool
+    alternate_score: float
+    leader_changes: bool
+    pareto_excluded_count: int = 0
+
+
 class Explanation(BaseModel):
     preferred_session_minutes: Positive | None
     total_preference_distance: NonNegative | None
     template_level_distance: NonNegative
-    ranking_source: Literal["ml", "fallback"] | None = Field(default=None, exclude_if=lambda source: source is None)
+    ranking_source: Literal["ml", "fallback", "dss"] | None = Field(default=None, exclude_if=lambda source: source is None)
     ml_model_version: str | None = Field(default=None, exclude_if=lambda value: value is None)
     ml_data_source: str | None = Field(default=None, exclude_if=lambda value: value is None)
     ml_data_as_of: AwareDatetime | None = Field(default=None, exclude_if=lambda value: value is None)
+    decision: DecisionSummary | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PlanOption(BaseModel):
