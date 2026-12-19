@@ -10,7 +10,7 @@ def test_demo_services_receive_configured_club_timezone():
         "ENGAGEMENT_DB_PASSWORD": "test-password",
     }
     result = subprocess.run(
-        ["docker", "compose", "--env-file", "/dev/null", "--profile", "demo", "--profile", "ml-tools",
+        ["docker", "compose", "--env-file", os.devnull, "--profile", "demo", "--profile", "ml-tools",
          "config", "--format", "json"],
         env=env, check=True, capture_output=True, text=True,
     )

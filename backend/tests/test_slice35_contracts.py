@@ -414,7 +414,8 @@ def test_training_0009_soft_return_migration_and_orm_constraints(tmp_path, monke
 
     cfg = Config("backend/training/alembic.ini")
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_current_head() == "0009"
+    assert script.get_revision("0009") is not None
+    assert script.get_current_head() == "0010"
 
     m0009 = _load_migration("backend/training/migrations/versions/0009_soft_return.py")
     assert m0009.revision == "0009"
