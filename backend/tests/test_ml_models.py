@@ -213,7 +213,12 @@ def test_active_loader_rejects_invalid_generation_artifacts(tmp_path, problem):
     elif problem == 'symlink':
         destination = tmp_path / generation.name
         generation.rename(destination)
-        generation.symlink_to(destination, target_is_directory=True)
+        try:
+            generation.symlink_to(destination, target_is_directory=True)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                pytest.skip("Windows host lacks symlink privilege; verified in Linux container")
+            raise
     elif problem == 'oversized':
         risk.write_bytes(b' ' * (MAX_ARTIFACT_BYTES + 1))
     elif problem == 'unexpected-field':

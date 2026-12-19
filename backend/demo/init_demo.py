@@ -5,7 +5,13 @@ import os
 import subprocess
 import sys
 from datetime import UTC, datetime, time
-from fcntl import LOCK_EX, flock
+try:
+    from fcntl import LOCK_EX, flock
+except ImportError:  # pragma: no cover - Windows test host fallback; runtime runs in Linux containers
+    LOCK_EX = 0
+
+    def flock(_file, _flag):
+        return None
 from pathlib import Path
 from uuid import UUID, uuid4
 
