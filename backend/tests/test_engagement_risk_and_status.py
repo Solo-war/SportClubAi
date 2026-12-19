@@ -365,3 +365,70 @@ def test_attendance_lifecycle_active_sleeping_returning_and_late_visit(engagemen
         assert effective_attendance_status(summary, t_regular + timedelta(days=10)) == ("sleeping", False)
         monkeypatch.setenv("SLEEPING_DAYS_THRESHOLD", "")
         assert effective_attendance_status(summary, t_regular + timedelta(days=10)) == ("active", False)
+
+
+def test_bayes_preset_repeated_evidence(engagement_session):
+    assert RISK_MODEL_VERSION == "bayes_v1_reference"
+    assert MANUAL_PRIOR_VERSION == "manual_prior_v1"
+    assert set(RISK_EVIDENCE_PRESETS) == {"return_visit_confirmed", "contraindication_complaint"}
+
+    client_id = uuid4()
+    staff_id = uuid4()
+    t1 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
+
+    with engagement_session() as db:
+        ingest_visit_confirmed(
+            db,
+            VisitConfirmedEvent(event_id=uuid4(), client_id=client_id, visit_id=uuid4(), occurred_at=t1),
+            has_plan_lookup=lambda _cid: False,
+        )
+        set_client_risk_prior(
+            db,
+            client_id=client_id,
+            staff_id=staff_id,
+            prior=0.60,
+            risk_source="manual_staff",
+            now=t1 + timedelta(minutes=1),
+        )
+
+        # Custom likelihoods cannot override a named preset
+        with pytest.raises(ApiError) as conflict_exc:
+            apply_bayesian_risk_update(
+                db,
+                client_id=client_id,
+                staff_id=staff_id,
+                preset="contraindication_complaint",
+                evidence_ref="ref-1",
+                p_e_given_h=0.90,
+            )
+        assert conflict_exc.value.status == 422
+
+        first = apply_bayesian_risk_update(
+            db,
+            client_id=client_id,
+            staff_id=staff_id,
+            preset="contraindication_complaint",
+            evidence_ref="ref-1",
+            now=t1 + timedelta(minutes=2),
+        )
+        expected = bayesian_update(0.60, 0.65, 0.20)
+        assert first.posterior_score == pytest.approx(expected, abs=1e-6)
+        assert first.risk_model_version == RISK_MODEL_VERSION
+
+        # Replaying the exact same evidence_ref is rejected and leaves risk_score unchanged
+        with pytest.raises(ApiError) as dup_exc:
+            apply_bayesian_risk_update(
+                db,
+                client_id=client_id,
+                staff_id=staff_id,
+                preset="contraindication_complaint",
+                evidence_ref="ref-1",
+                now=t1 + timedelta(minutes=3),
+            )
+        assert dup_exc.value.status == 409
+        assert dup_exc.value.payload["error"]["code"] == "DUPLICATE_RISK_SIGNAL"
+
+        summary = db.get(ActivitySummary, client_id)
+        assert summary is not None
+        assert summary.risk_score == pytest.approx(expected, abs=1e-6)
+

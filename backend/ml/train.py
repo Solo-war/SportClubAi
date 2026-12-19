@@ -13,7 +13,7 @@ from sklearn.cluster import KMeans
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
-from backend.ml.evaluate import metrics_for
+from backend.ml.evaluate import metrics_for, validate_split
 from backend.ml.contracts import HISTORY_FEATURE_NAMES, REPLACEMENT_SCHEMA_VERSION, ReplacementFeatures, model_version
 from backend.ml.synthetic import GENERATOR_VERSION, make_dataset
 
@@ -100,6 +100,15 @@ def _atomic_json(path, content, *, exclusive=False):
             os.unlink(temporary)
 
 
+def split_datasets(training, testing, as_of: datetime):
+    train_history = [r for r in training.history if r.as_of <= as_of - timedelta(days=60)]
+    test_history = [r for r in testing.history if as_of - timedelta(days=60) < r.as_of <= as_of - timedelta(days=30)]
+    train_replacements = [r for r in training.replacements if r.as_of <= as_of - timedelta(days=60)]
+    test_replacements = [r for r in testing.replacements if as_of - timedelta(days=60) < r.as_of <= as_of - timedelta(days=30)]
+    validate_split(train_history, test_history, train_replacements, test_replacements, as_of)
+    return train_history, test_history, train_replacements, test_replacements
+
+
 def train_models(output: Path, *, seed: int = 42, as_of: datetime | None = None, n_clients: int = 500,
                  initialize: bool = False) -> dict:
     as_of = as_of or datetime.now(timezone.utc)
@@ -107,22 +116,41 @@ def train_models(output: Path, *, seed: int = 42, as_of: datetime | None = None,
         raise ValueError("as_of must be timezone aware")
     training = make_dataset(seed, n_clients, as_of, namespace="training")
     testing = make_dataset(seed + 1, max(50, n_clients // 4), as_of, namespace="validation")
-    train_history = [r for r in training.history if r.as_of <= as_of - timedelta(days=60)]
-    test_history = [r for r in testing.history if as_of - timedelta(days=60) < r.as_of <= as_of - timedelta(days=30)]
-    train_replacements = [r for r in training.replacements if r.as_of <= as_of - timedelta(days=60)]
-    test_replacements = [r for r in testing.replacements if as_of - timedelta(days=60) < r.as_of <= as_of - timedelta(days=30)]
+    train_history, test_history, train_replacements, test_replacements = split_datasets(training, testing, as_of)
     artifacts = {}
     fitted = {}
     for kind, rows, names in (("behavior", train_history, HISTORY_FEATURES), ("risk", train_history, HISTORY_FEATURES), ("replacement", train_replacements, REPLACEMENT_FEATURES)):
         artifacts[kind], scaler, model = _fit(kind, rows, names, as_of, seed=seed, generator_version=training.generator_version)
         fitted[kind] = (scaler, model)
+    train_behavior_x, _ = _prepare(train_history, HISTORY_FEATURES, artifacts["behavior"]["impute"])
+    train_behavior_scaled = fitted["behavior"][0].transform(train_behavior_x)
     history_x, _ = _prepare(test_history, HISTORY_FEATURES, artifacts["risk"]["impute"])
     behavior_x, _ = _prepare(test_history, HISTORY_FEATURES, artifacts["behavior"]["impute"])
     replacement_x, _ = _prepare(test_replacements, REPLACEMENT_FEATURES, artifacts["replacement"]["impute"])
     behavior_scaled = fitted["behavior"][0].transform(behavior_x)
     risk_scores = fitted["risk"][1].predict_proba(fitted["risk"][0].transform(history_x))[:, 1]
     replacement_scores = fitted["replacement"][1].predict_proba(fitted["replacement"][0].transform(replacement_x))[:, 1]
-    metrics = metrics_for(behavior_scaled, fitted["behavior"][1].predict(behavior_scaled), [r.label for r in test_history], risk_scores, test_replacements, replacement_scores)
+    sample_sizes = {
+        "train_clients": len(training.clients),
+        "validation_clients": len(testing.clients),
+        "train_history": len(train_history),
+        "validation_history": len(test_history),
+        "train_replacements": len(train_replacements),
+        "validation_replacements": len(test_replacements),
+        "validation_replacement_requests": len({r.request_id for r in test_replacements}),
+    }
+    metrics = metrics_for(
+        behavior_scaled,
+        fitted["behavior"][1].predict(behavior_scaled),
+        [r.label for r in test_history],
+        risk_scores,
+        test_replacements,
+        replacement_scores,
+        train_risk_labels=[r.label for r in train_history],
+        train_behavior_matrix=train_behavior_scaled,
+        sample_sizes=sample_sizes,
+        seed=seed,
+    )
     metrics["generator_version"] = training.generator_version
     generation_id = uuid4().hex
     generation = output / "generations" / generation_id

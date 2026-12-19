@@ -235,3 +235,100 @@ def test_active_loader_rejects_invalid_generation_artifacts(tmp_path, problem):
     if problem not in ('traversal', 'symlink'):
         assert load_active_model(tmp_path, 'behavior') is not None
         assert load_active_model(tmp_path, 'replacement') is not None
+
+
+def test_split_never_leaks_client_or_request_or_future_label():
+    from datetime import timedelta
+    from backend.ml.evaluate import validate_split
+    from backend.ml.synthetic import make_dataset
+    from backend.ml.train import split_datasets
+
+    as_of = datetime(2026, 12, 18, tzinfo=timezone.utc)
+    training = make_dataset(42, 100, as_of, namespace="training")
+    testing = make_dataset(43, 50, as_of, namespace="validation")
+    train_history, test_history, train_replacements, test_replacements = split_datasets(training, testing, as_of)
+
+    assert train_history and test_history
+    assert train_replacements and test_replacements
+
+    train_clients = {row.client_id for row in train_history} | {row.client_id for row in train_replacements}
+    test_clients = {row.client_id for row in test_history} | {row.client_id for row in test_replacements}
+    assert train_clients.isdisjoint(test_clients)
+
+    train_requests = {row.request_id for row in train_replacements}
+    test_requests = {row.request_id for row in test_replacements}
+    assert train_requests.isdisjoint(test_requests)
+
+    assert all(row.as_of + timedelta(days=30) <= as_of for row in train_history + test_history)
+    assert all(row.as_of <= as_of for row in train_replacements + test_replacements)
+    assert max(row.as_of for row in train_history) < min(row.as_of for row in test_history)
+    assert max(row.as_of for row in train_replacements) < min(row.as_of for row in test_replacements)
+
+    # Overlapping client_id is rejected
+    leaked_client = test_history[0].model_copy(update={"client_id": train_history[0].client_id})
+    with pytest.raises(ValueError, match="client_id"):
+        validate_split(train_history, [leaked_client, *test_history[1:]], train_replacements, test_replacements, as_of)
+
+    # Overlapping request_id is rejected
+    leaked_request = test_replacements[0].model_copy(update={"request_id": train_replacements[0].request_id})
+    with pytest.raises(ValueError, match="request_id"):
+        validate_split(train_history, test_history, train_replacements, [leaked_request, *test_replacements[1:]], as_of)
+
+    # Future label horizon (> as_of) is rejected
+    future_history = test_history[0].model_copy(update={"as_of": as_of - timedelta(days=10)})
+    with pytest.raises(ValueError, match="horizon"):
+        validate_split(train_history, [future_history, *test_history[1:]], train_replacements, test_replacements, as_of)
+
+
+def test_metrics_include_baseline_and_counts(tmp_path):
+    from backend.ml.train import train_models
+
+    as_of = datetime(2026, 12, 18, tzinfo=timezone.utc)
+    metrics = train_models(tmp_path, seed=42, as_of=as_of, n_clients=100)
+
+    assert metrics["metric_scope"] == "educational_synthetic"
+    assert metrics["seed"] == 42
+    assert datetime.fromisoformat(metrics["data_as_of"]) == as_of
+
+    sizes = metrics["sample_sizes"]
+    assert sizes["train_clients"] == 100
+    assert sizes["validation_clients"] == 50
+    assert sizes["train_history"] > 0
+    assert sizes["validation_history"] > 0
+    assert sizes["train_replacements"] > 0
+    assert sizes["validation_replacements"] > 0
+    assert sizes["validation_replacement_requests"] > 0
+
+    assert 0.0 <= metrics["risk_positive_rate"] <= 1.0
+    assert 0.0 <= metrics["risk_train_positive_rate"] <= 1.0
+    assert 0.0 <= metrics["risk_brier_baseline"] <= 1.0
+
+    bins = metrics["risk_reliability_bins"]
+    assert len(bins) == 10
+    assert sum(b["count"] for b in bins) == sizes["validation_history"]
+    for b in bins:
+        assert {"bin_low", "bin_high", "count", "mean_pred", "empirical_rate"} <= set(b)
+        if b["count"] > 0:
+            assert b["bin_low"] <= b["mean_pred"] <= b["bin_high"]
+            assert 0.0 <= b["empirical_rate"] <= 1.0
+        else:
+            assert b["mean_pred"] is None and b["empirical_rate"] is None
+
+    candidates = metrics["behavior_k_candidates"]
+    assert [c["k"] for c in candidates] == [2, 3, 4, 5]
+    for c in candidates:
+        assert -1.0 <= c["train_silhouette"] <= 1.0
+        assert -1.0 <= c["validation_silhouette"] <= 1.0
+        assert -1.0 <= c["ari_stability"] <= 1.0
+        assert c["selected_for_demo"] is (c["k"] == 3)
+    k3 = next(c for c in candidates if c["k"] == 3)
+    assert k3["validation_silhouette"] == pytest.approx(metrics["behavior_silhouette"])
+    assert len(load_active_model(tmp_path, "behavior")["centers"]) == 3
+
+    assert metrics["replacement_evaluated_requests"] > 0
+    assert metrics["replacement_evaluated_requests"] <= sizes["validation_replacement_requests"]
+    assert 0.0 <= metrics["replacement_hit_at_3"] <= 1.0
+    assert 0.0 <= metrics["replacement_ndcg_at_3"] <= 1.0
+    assert 0.0 <= metrics["baseline_hit_at_3"] <= 1.0
+    assert 0.0 <= metrics["baseline_ndcg_at_3"] <= 1.0
+

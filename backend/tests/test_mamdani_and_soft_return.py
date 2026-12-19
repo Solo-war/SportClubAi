@@ -787,3 +787,53 @@ def test_mode_fields_invalid_rejects_break_days_or_rpe_on_other_modes(training_e
     )
     assert staff_resp.status_code == 422
     assert staff_resp.json()["error"]["code"] == "MODE_FIELDS_INVALID"
+
+
+def test_mamdani_boundaries_and_missing_rpe(training_env):
+    from backend.training.mamdani import (
+        BREAK_TERMS,
+        MAMDANI_MODEL_VERSION,
+        MAMDANI_RULES,
+        OUTPUT_TERMS,
+        RPE_TERMS,
+        evaluate_mamdani,
+    )
+    from backend.training.soft_return import DEFAULT_NEUTRAL_RPE, resolve_rpe
+
+    # Educational versioned parameter contract
+    assert MAMDANI_MODEL_VERSION == "mamdani_v1_rule_based"
+    assert set(RPE_TERMS) == {"low", "medium", "high"}
+    assert set(BREAK_TERMS) == {"regular", "moderate", "long"}
+    assert set(OUTPUT_TERMS) == {"strong_reduction", "moderate_reduction", "maintain", "light_progression"}
+    assert len(MAMDANI_RULES) == 9
+
+    # Extreme domain boundaries and clamping
+    min_load = evaluate_mamdani(rpe=10, break_days=30)
+    max_load = evaluate_mamdani(rpe=1, break_days=0)
+    clamped = evaluate_mamdani(rpe=10, break_days=120)
+    assert 0.50 <= min_load.k_load < 0.70
+    assert 1.00 < max_load.k_load <= 1.10
+    assert clamped.effective_break_days == 30
+    assert clamped.k_load == min_load.k_load
+
+    # Missing RPE falls back to neutral RPE=5 (no workout or workout with rpe=None)
+    _, session_factory, _, _, seed_active_plan, _ = training_env
+    now = utc_now()
+    client_id, _, ver_id, _ = seed_active_plan()
+    with session_factory() as db:
+        assert resolve_rpe(db, client_id, ver_id, None, now) == (DEFAULT_NEUTRAL_RPE, "default_neutral")
+        sess_row = db.scalar(select(PlanSessionRow).where(PlanSessionRow.plan_version_id == ver_id))
+        db.add(
+            WorkoutSession(
+                id=uuid4(),
+                client_id=client_id,
+                plan_version_id=ver_id,
+                plan_session_id=sess_row.id,
+                started_at=now - timedelta(days=2),
+                rpe=None,
+                high_fatigue=None,
+            )
+        )
+        db.commit()
+        assert resolve_rpe(db, client_id, ver_id, None, now) == (DEFAULT_NEUTRAL_RPE, "default_neutral")
+
