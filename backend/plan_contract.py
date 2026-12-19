@@ -278,6 +278,7 @@ class CurrentPlan(BaseModel):
     blocked_reason: str | None
     reason_codes: list[str]
     sessions: list[CurrentSession]
+    explanation: Explanation | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CurrentPlanResult(BaseModel):

@@ -46,12 +46,12 @@ def _fit(kind, rows, names, as_of, *, seed=42, generator_version=GENERATOR_VERSI
     scaler = StandardScaler().fit(matrix)
     scaled = scaler.transform(matrix)
     if kind == "behavior":
-        fitted = KMeans(n_clusters=3, random_state=42, n_init=10).fit(scaled)
+        fitted = KMeans(n_clusters=3, random_state=seed, n_init=10).fit(scaled)
     else:
         labels = [r.label for r in rows]
         if set(labels) != {0, 1}:
             raise ValueError(f"{kind} requires both synthetic labels")
-        fitted = LogisticRegression(random_state=42, max_iter=500).fit(scaled, labels)
+        fitted = LogisticRegression(random_state=seed, max_iter=500).fit(scaled, labels)
     schema_version = REPLACEMENT_SCHEMA_VERSION if kind == "replacement" else 1
     artifact = {
         "schema_version": schema_version, "kind": kind, "feature_names": names, "impute": impute,

@@ -10,8 +10,10 @@ import platform
 import re
 import statistics
 import subprocess
+import sys
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 
@@ -142,7 +144,7 @@ def measure(web, count):
 
 
 def main():
-    subprocess.run(["scripts/check-isolated-stack.sh", "--verify"], check=True)
+    subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "isolated_stack.py"), "--verify"], check=True)
     compose("stop", "celery-beat", "celery-worker")
     compose("--profile", "ml-tools", "run", "--build", "--rm", "--no-deps", "ml-trainer", "python", "-m",
             "backend.ml.train", "--output", "/ml-models", "--seed", "20261218", "--clients", "100")

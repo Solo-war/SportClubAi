@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from './api/client.js'
 
@@ -103,17 +103,27 @@ function initClientControls(client) {
   }
 }
 
+const activeClientsCount = computed(
+  () => clients.value.filter((c) => c.visit_status !== 'no_visits_yet' && c.current_status !== null && c.current_status !== 'sleeping').length,
+)
+const sleepingClientsCount = computed(
+  () => clients.value.filter((c) => c.current_status === 'sleeping').length,
+)
+const earlySignalCount = computed(
+  () => clients.value.filter((c) => Boolean(c.early_signal)).length,
+)
+
 function statusMeta(client) {
   if (client.visit_status === 'no_visits_yet' || client.current_status === null) {
     return { label: 'Нет подтверждённых визитов', cls: 'status-badge--paused' }
   }
   if (client.is_returning) {
-    return { label: 'Вернулся после перерыва', cls: 'status-badge--returning' }
+    return { label: 'Вернулся после перерыва', cls: 'lab-badge--accent status-badge--returning' }
   }
   if (client.current_status === 'sleeping') {
-    return { label: 'Спящий', cls: 'status-badge--sleeping' }
+    return { label: 'Спящий', cls: 'lab-badge--warn status-badge--sleeping' }
   }
-  return { label: 'Активен', cls: 'status-badge--active' }
+  return { label: 'Активен', cls: 'lab-badge--accent status-badge--active' }
 }
 
 function formatScore(value) {
@@ -328,6 +338,25 @@ onBeforeUnmount(() => {
       <label>Поиск по клиентам <input v-model="search" maxlength="100" placeholder="Логин или идентификатор" /></label>
       <button type="submit" :disabled="loading">Найти</button>
     </form>
+    <div v-if="!loading && !error" class="lab-kpi-grid" aria-label="Сводка по клиентам">
+      <div class="lab-kpi">
+        <div class="lab-kpi-label">Всего клиентов</div>
+        <div class="lab-kpi-value lab-num">{{ total }}</div>
+      </div>
+      <div class="lab-kpi">
+        <div class="lab-kpi-label">{{ offset || hasMore ? 'Активных на странице' : 'Активных' }}</div>
+        <div class="lab-kpi-value lab-num">{{ activeClientsCount }}</div>
+      </div>
+      <div class="lab-kpi">
+        <div class="lab-kpi-label">{{ offset || hasMore ? 'Спящих на странице' : 'Спящих' }}</div>
+        <div class="lab-kpi-value lab-num">{{ sleepingClientsCount }}</div>
+      </div>
+      <div class="lab-kpi">
+        <div class="lab-kpi-label">{{ offset || hasMore ? 'OWL-сигналов на странице' : 'Ранний OWL-сигнал' }}</div>
+        <div class="lab-kpi-value lab-num">{{ earlySignalCount }}</div>
+      </div>
+    </div>
+
     <p v-if="loading" role="status">Загружаем статусы клиентов…</p>
     <div v-else-if="error" class="form-panel error-panel" role="alert">
       <p>{{ error.message }}</p>
@@ -336,22 +365,24 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <p v-else-if="!clients.length" class="empty-state">{{ appliedSearch ? 'По запросу клиенты не найдены' : 'Назначенных клиентов пока нет' }}</p>
-    <nav v-if="!loading && !error && (offset || hasMore)" class="form-actions" aria-label="Страницы клиентов">
+    <nav v-if="!loading && !error && (offset || hasMore)" class="form-actions pagination-bar" aria-label="Страницы клиентов">
       <button type="button" :disabled="offset === 0" @click="changePage(-1)">Предыдущая</button>
-      <span>{{ offset + 1 }}–{{ offset + clients.length }} из {{ total }}</span>
+      <span class="lab-num pagination-info">{{ offset + 1 }}–{{ offset + clients.length }} из {{ total }}</span>
       <button type="button" :disabled="!hasMore" @click="changePage(1)">Следующая</button>
     </nav>
 
     <article v-for="client in (!loading && !error ? clients : [])" :key="client.client_id" class="form-panel client-card">
       <div class="client-head">
-        <h3>{{ client.username ?? client.client_id }}</h3>
-        <p v-if="client.username" class="risk-meta">{{ client.client_id }}</p>
+        <div>
+          <h3>{{ client.username ?? client.client_id }}</h3>
+          <p v-if="client.username" class="risk-meta">{{ client.client_id }}</p>
+        </div>
         <div class="badge-group">
-          <span v-if="client.data_origin === 'synthetic_v1'" class="status-badge">Учебный клиент</span>
-          <span class="status-badge" :class="statusMeta(client).cls">
+          <span v-if="client.data_origin === 'synthetic_v1'" class="status-badge lab-badge">Учебный клиент</span>
+          <span class="status-badge lab-badge" :class="statusMeta(client).cls">
             {{ statusMeta(client).label }}
           </span>
-          <span v-if="client.early_signal" class="status-badge status-badge--early">
+          <span v-if="client.early_signal" class="status-badge lab-badge lab-badge--warn status-badge--early">
             Ранний OWL-сигнал
           </span>
         </div>
@@ -360,14 +391,14 @@ onBeforeUnmount(() => {
       <div class="client-metrics">
         <p>
           <strong>Отсутствие:</strong>
-          {{ client.days_absent === null || client.days_absent === undefined ? 'Визитов ещё не было' : `${client.days_absent} дн.` }}
+          <span class="lab-num">{{ client.days_absent === null || client.days_absent === undefined ? 'Визитов ещё не было' : `${client.days_absent} дн.` }}</span>
         </p>
         <p>
           <strong>{{ client.ml_prediction ? 'Сохранённая оценка риска ухода' : 'Риск ухода' }}:</strong>
           <span v-if="client.ml_prediction && client.risk_score == null" class="risk-value">Оценка недоступна</span>
-          <span v-else class="risk-value">{{ formatScore(client.risk_score) }}</span>
+          <span v-else class="risk-value lab-num">{{ formatScore(client.risk_score) }}</span>
           <span v-if="client.risk_source" class="risk-meta"> ({{ client.risk_source }})</span>
-          <time v-if="client.risk_updated_at" class="risk-meta" :datetime="client.risk_updated_at">
+          <time v-if="client.risk_updated_at" class="risk-meta lab-num" :datetime="client.risk_updated_at">
             · {{ predictionDate.format(new Date(client.risk_updated_at)) }}
           </time>
         </p>
@@ -377,18 +408,18 @@ onBeforeUnmount(() => {
       <div v-if="client.ml_prediction" class="ml-prediction">
         <div class="client-head">
           <h4>Учебный прогноз ML</h4>
-          <time class="risk-meta" :datetime="client.ml_prediction.risk.as_of">
+          <time class="risk-meta lab-num" :datetime="client.ml_prediction.risk.as_of">
             {{ predictionDate.format(new Date(client.ml_prediction.risk.as_of)) }}
           </time>
         </div>
         <div class="client-metrics">
-          <strong v-if="client.ml_prediction.cluster.status === 'ready'">
+          <strong v-if="client.ml_prediction.cluster.status === 'ready'" class="lab-badge lab-badge--accent">
             Группа {{ client.ml_prediction.cluster.value + 1 }}
           </strong>
           <p v-else>Группа · {{ predictionStatus[client.ml_prediction.cluster.status] }}</p>
           <p>
             Риск отсутствия визитов в ближайшие 30 дней ·
-            <strong v-if="client.ml_prediction.risk.status === 'ready'">
+            <strong v-if="client.ml_prediction.risk.status === 'ready'" class="lab-num">
               {{ probability.format(client.ml_prediction.risk.value) }}
             </strong>
             <span v-else>{{ predictionStatus[client.ml_prediction.risk.status] }}</span>
@@ -397,7 +428,7 @@ onBeforeUnmount(() => {
         <p class="risk-meta">Модели обучены на синтетических данных.</p>
         <p v-for="kind in ['cluster', 'risk']" :key="kind" v-show="client.ml_prediction[kind].model_version" class="risk-meta">
           {{ kind === 'cluster' ? 'Группы' : 'Риск' }} · {{ client.ml_prediction[kind].model_version }}
-          <span v-if="client.ml_prediction[kind].data_as_of"> · данные до {{ predictionDate.format(new Date(client.ml_prediction[kind].data_as_of)) }}</span>
+          <span v-if="client.ml_prediction[kind].data_as_of" class="lab-num"> · данные до {{ predictionDate.format(new Date(client.ml_prediction[kind].data_as_of)) }}</span>
         </p>
       </div>
 
@@ -550,33 +581,51 @@ onBeforeUnmount(() => {
               >
                 <strong>{{ strategyTitle(item.strategy_id, item.title ?? item.label) }}</strong>
                 (<code>{{ item.strategy_id }}</code>) —
-                <span>{{ formatScore(item.score) }}</span>
+                <span class="lab-num">{{ formatScore(item.score) }}</span>
               </li>
             </ul>
             <p class="tradeoff-note">{{ tradeOffSummary((dssResult[client.client_id].ranked ?? []).slice(0, 2)) }}</p>
           </div>
 
-          <ul class="dss-ranked">
-            <li v-for="item in dssResult[client.client_id].ranked ?? []" :key="item.strategy_id">
-              <div class="ranked-head">
-                <strong>{{ strategyTitle(item.strategy_id, item.title ?? item.label) }}</strong>
-                <code>{{ item.strategy_id }}</code>
-                <span class="score-pill">{{ formatScore(item.score) }}</span>
-                <span v-if="item.pareto !== false" class="status-badge status-badge--active">
-                  Парето-оптимальна
-                </span>
-              </div>
-              <p v-if="item.contributions" class="contributions-line">
-                <span
-                  v-for="(val, key) in item.contributions"
-                  :key="key"
-                  class="contribution-chip"
-                >
-                  {{ criterionLabels[key] ?? key }}: {{ Number(val).toFixed(4) }}
-                </span>
-              </p>
-            </li>
-          </ul>
+          <div v-if="(dssResult[client.client_id].ranked ?? []).length" class="lab-table-wrap">
+            <table class="dss-table">
+              <thead>
+                <tr>
+                  <th>Стратегия</th>
+                  <th>Оценка</th>
+                  <th>Статус</th>
+                  <th>Вклад критериев</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in dssResult[client.client_id].ranked ?? []" :key="item.strategy_id">
+                  <td>
+                    <div class="strategy-cell">
+                      <strong>{{ strategyTitle(item.strategy_id, item.title ?? item.label) }}</strong>
+                      <code>{{ item.strategy_id }}</code>
+                    </div>
+                  </td>
+                  <td><span class="score-pill lab-num">{{ formatScore(item.score) }}</span></td>
+                  <td>
+                    <span v-if="item.pareto !== false" class="status-badge lab-badge lab-badge--accent status-badge--active">
+                      Парето-оптимальна
+                    </span>
+                  </td>
+                  <td>
+                    <p v-if="item.contributions" class="contributions-line">
+                      <span
+                        v-for="(val, key) in item.contributions"
+                        :key="key"
+                        class="contribution-chip lab-num"
+                      >
+                        {{ criterionLabels[key] ?? key }}: {{ Number(val).toFixed(4) }}
+                      </span>
+                    </p>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
 
           <div v-if="(dssResult[client.client_id].excluded ?? []).length" class="dss-excluded">
             <p><strong>Исключённые альтернативы:</strong></p>
@@ -605,37 +654,35 @@ onBeforeUnmount(() => {
 <style scoped>
 .retention-section { display: grid; gap: 1rem; }
 .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
-.section-head h2 { margin: 0; font-size: 1.35rem; }
+.section-head h2 { margin: 0; font-size: 1.3rem; }
 .error-panel { border-color: var(--danger); }
 .error-panel p { margin: 0; }
 .empty-state { margin: 0; color: var(--text-muted); }
+.pagination-bar { align-items: center; }
+.pagination-info { color: var(--text-muted); font-size: .88rem; }
 .client-card { gap: 1rem; }
 .client-card h3, .client-card h4, .client-card p { margin: 0; overflow-wrap: anywhere; }
 .client-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
-.badge-group { display: flex; flex-wrap: wrap; gap: .5rem; }
-.status-badge { font-size: .8rem; font-weight: 700; padding: .2rem .6rem; border-radius: 999px; border: 1px solid var(--border); }
-.status-badge--active { border-color: var(--accent); color: var(--accent); }
+.badge-group { display: flex; flex-wrap: wrap; gap: .45rem; }
 .status-badge--paused { color: var(--text-muted); }
-.status-badge--sleeping { border-color: #d7986a; color: #f1b48a; }
-.status-badge--returning { border-color: #7cc69c; color: #9ee0ba; }
-.status-badge--early { border-color: #d7b46a; color: #f1d48a; }
-.client-metrics { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
-.risk-meta { color: var(--text-muted); font-size: .9rem; }
-.client-subsection { display: grid; gap: .75rem; padding-top: .75rem; border-top: 1px solid var(--border); }
-.client-subsection h4 { font-size: 1rem; color: var(--text-muted); }
+.client-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; }
+.risk-meta { color: var(--text-muted); font-size: .88rem; }
+.client-subsection { display: grid; gap: .75rem; padding-top: .85rem; border-top: 1px solid var(--border); }
+.client-subsection h4 { font-size: .95rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
 .risk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; align-items: end; }
 .risk-block { display: grid; gap: .5rem; align-content: start; }
-.risk-block label, .dss-controls label { display: grid; gap: .35rem; }
+.risk-block label, .dss-controls label { display: grid; gap: .35rem; font-size: .88rem; }
 .dss-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1rem; }
-.checkbox-inline { display: inline-flex !important; align-items: center; gap: .4rem; min-height: 2.75rem; }
-.ml-prediction, .dss-result { display: grid; gap: .75rem; padding: .85rem 1rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface-elevated); }
-.close-call-banner { display: grid; gap: .4rem; padding: .75rem 1rem; border: 1px solid #d7b46a; border-left-width: 4px; border-radius: .65rem; background: #2c2618; color: #f6e3b4; }
+.checkbox-inline { display: inline-flex !important; align-items: center; gap: .4rem; min-height: 2.6rem; }
+.ml-prediction, .dss-result { display: grid; gap: .75rem; padding: .9rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-elevated); }
+.close-call-banner { display: grid; gap: .4rem; padding: .75rem 1rem; border: 1px solid var(--warning); border-left-width: 4px; border-radius: var(--radius); background: var(--warning-soft); color: var(--text-primary); }
 .close-call-list { margin: 0; padding-left: 1.25rem; }
-.tradeoff-note { font-size: .9rem; color: #e8d39e; }
-.dss-ranked { display: grid; gap: .6rem; margin: 0; padding-left: 1.25rem; }
-.ranked-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; }
+.tradeoff-note { font-size: .88rem; color: var(--text-muted); }
+.dss-table { min-width: 38rem; }
+.strategy-cell { display: grid; gap: .2rem; }
+.strategy-cell code { font-size: .78rem; color: var(--text-muted); }
 .score-pill { font-weight: 700; color: var(--accent); }
-.contributions-line { display: flex; flex-wrap: wrap; gap: .35rem .75rem; margin-top: .25rem; font-size: .88rem; color: var(--text-muted); }
-.dss-excluded { font-size: .9rem; color: var(--text-muted); }
+.contributions-line { display: flex; flex-wrap: wrap; gap: .3rem .65rem; font-size: .84rem; color: var(--text-muted); }
+.dss-excluded { font-size: .88rem; color: var(--text-muted); }
 .dss-excluded ul { margin: .25rem 0 0; padding-left: 1.25rem; }
 </style>

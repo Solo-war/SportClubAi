@@ -189,5 +189,5 @@ test('replacement shows ML and fallback method labels with informational non-med
 
   await expect(fallbackCard.getByText('Резервная сортировка по длительности и уровню', { exact: false })).toBeVisible()
   await expect(fallbackCard.getByText('не является медицинской рекомендацией', { exact: false })).toBeVisible()
-  await expect(fallbackCard.getByText('Доминируемый по Парето запасной вариант')).toBeVisible()
+  await expect(fallbackCard.getByText('Справочно: вне границы Парето')).toBeVisible()
 })

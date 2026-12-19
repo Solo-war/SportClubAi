@@ -177,30 +177,36 @@ onBeforeUnmount(() => { operation += 1 })
     <header>
       <p class="eyebrow">ИИ-тренер / сотрудник</p>
       <h1>Проверка планов</h1>
-      <p>Очередь запросов, которым нужна проверка специалиста.</p>
+      <p class="intro">Очередь запросов, которым нужна проверка специалиста.</p>
     </header>
     <div class="queue-tabs" aria-label="Статус проверки">
       <button type="button" :aria-pressed="queueStatus === 'open'" :disabled="pending" @click="showQueue('open')">Открытые</button>
       <button type="button" :aria-pressed="queueStatus === 'resolved'" :disabled="pending" @click="showQueue('resolved')">Завершённые</button>
     </div>
     <p v-if="pending" role="status">Обновляем очередь…</p>
-    <div v-if="error" role="alert">
+    <div v-if="error" class="form-panel error-panel" role="alert">
       <p>{{ error.message }}</p>
-      <button type="button" :disabled="pending" @click="retryAction?.()">Повторить действие</button>
+      <div class="form-actions">
+        <button type="button" :disabled="pending" @click="retryAction?.()">Повторить действие</button>
+      </div>
     </div>
     <p v-if="notice" role="status">{{ notice }}</p>
-    <p v-if="!pending && !items.length && !error">{{ queueStatus === 'open' ? 'Открытых запросов нет.' : 'Завершённых запросов нет.' }}</p>
+    <p v-if="!pending && !items.length && !error" class="empty-state">{{ queueStatus === 'open' ? 'Открытых запросов нет.' : 'Завершённых запросов нет.' }}</p>
     <section v-for="item in items" :key="item.review_request_id" class="form-panel review-card" :aria-label="`Запрос ${item.review_request_id}`">
-      <div>
+      <div class="review-head">
         <p><strong>Запрос:</strong> {{ item.review_request_id }}</p>
+        <span class="lab-badge" :class="isResolved(item) ? 'lab-badge--accent' : 'lab-badge--warn'">
+          {{ isResolved(item) ? 'Проверка завершена' : 'Ожидает решения' }}
+        </span>
+      </div>
+      <div class="review-meta">
         <p><strong>Клиент:</strong> {{ item.client_id }}</p>
         <p><strong>Причины:</strong> {{ item.reason_codes.map((code) => reasonLabels[code] ?? code).join(' ') }}</p>
         <p v-if="item.item_id"><strong>Заменяемая позиция:</strong> {{ item.item_id }}</p>
         <p><strong>Кандидаты:</strong> {{ item.candidate_iris.join(', ') || 'Нет подходящих кандидатов' }}</p>
         <p><strong>Ограничения:</strong> {{ item.limitation_iris.join(', ') || 'Не указаны' }}</p>
       </div>
-      <p v-if="isResolved(item)">Проверка завершена</p>
-      <template v-else>
+      <template v-if="!isResolved(item)">
       <label>Решение
         <select v-model="outcomes[item.review_request_id]" :disabled="!!resolvedReviews[item.review_request_id] || !!decisionSubmitted[item.review_request_id]">
           <option value="changes_required">Нужны изменения в анкете</option>
@@ -228,10 +234,18 @@ onBeforeUnmount(() => { operation += 1 })
         <button v-if="!isResolved(item)" type="button" :disabled="pending || !notes[item.review_request_id]?.trim() || ((outcomes[item.review_request_id] === 'candidate_evidence_confirmed') && (!exercises[item.review_request_id] || !limitations[item.review_request_id]?.length))" @click="saveDecision(item)">Сохранить решение</button>
         <button v-else-if="!recalculated[item.review_request_id] && (item.status === 'resolved' || resolvedReviews[item.review_request_id]?.recalculation_required)" type="button" :disabled="pending" @click="recalculate(item)">Пересчитать для клиента</button>
       </div>
-      <section v-if="recalculated[item.review_request_id]" class="request-result" aria-label="Результат расчёта">
+      <section v-if="recalculated[item.review_request_id]" class="request-result lab-row" aria-label="Результат расчёта">
         <h2>Варианты для клиента</h2>
         <p>Запрос {{ recalculated[item.review_request_id].request_id }}</p>
-        <p>Статус проверки: {{ recalculated[item.review_request_id].review?.status === 'resolved' ? 'Проверка завершена' : 'Передано сотруднику для проверки' }}</p>
+        <p>
+          Статус проверки:
+          <span
+            class="lab-badge"
+            :class="recalculated[item.review_request_id].review?.status === 'resolved' ? 'lab-badge--accent' : 'lab-badge--warn'"
+          >
+            {{ recalculated[item.review_request_id].review?.status === 'resolved' ? 'Проверка завершена' : 'Передано сотруднику для проверки' }}
+          </span>
+        </p>
         <ul v-if="recalculated[item.review_request_id].options?.length">
           <li v-for="option in recalculated[item.review_request_id].options" :key="option.option_id">Вариант {{ option.option_id }}</li>
         </ul>
@@ -240,19 +254,31 @@ onBeforeUnmount(() => { operation += 1 })
       </section>
     </section>
     <button v-if="hasMore" type="button" :disabled="pending" @click="load(false)">Загрузить ещё</button>
-    <p><RouterLink to="/app/login">К форме входа</RouterLink></p>
-    <p><RouterLink to="/staff/training/visits">Подтверждённые посещения</RouterLink></p>
-    <p><RouterLink to="/staff/engagement/campaigns">Кампании</RouterLink> · <RouterLink to="/staff/engagement/deliveries">История отправок</RouterLink></p>
+    <nav class="staff-links" aria-label="Разделы сотрудника">
+      <RouterLink to="/app/login">К форме входа</RouterLink>
+      <RouterLink to="/staff/training/visits">Подтверждённые посещения</RouterLink>
+      <RouterLink to="/staff/engagement/campaigns">Кампании</RouterLink>
+      <RouterLink to="/staff/engagement/deliveries">История отправок</RouterLink>
+    </nav>
   </main>
 </template>
 
 <style scoped>
-.staff-reviews { width: min(100% - 2rem, 58rem); }
-.eyebrow { color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-.review-card { margin-block: 1rem; }
+.staff-reviews { width: min(100% - 2rem, 64rem); display: grid; gap: 1.25rem; }
+.eyebrow { margin: 0 0 .35rem; color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.intro, .empty-state { margin: .35rem 0 0; color: var(--text-muted); }
+.error-panel { border-color: var(--danger); }
+.error-panel p { margin: 0; }
+.review-card { margin-block: 0; }
 .review-card p { margin: 0; overflow-wrap: anywhere; }
+.review-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.review-meta { display: grid; gap: .35rem; }
 .review-card select[multiple] { min-height: 7rem; }
-.queue-tabs { display: flex; gap: .75rem; margin-block: 1rem; }
-.queue-tabs button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
-.client-only-note { color: var(--text-muted); }
+.queue-tabs { display: flex; flex-wrap: wrap; gap: .65rem; }
+.queue-tabs button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.request-result { display: grid; gap: .5rem; }
+.request-result h2 { margin: 0; font-size: 1.1rem; }
+.request-result ul { margin: 0; padding-left: 1.25rem; }
+.client-only-note { color: var(--text-muted); font-size: .88rem; }
+.staff-links { display: flex; flex-wrap: wrap; gap: 1rem; padding-top: .5rem; border-top: 1px solid var(--border); }
 </style>

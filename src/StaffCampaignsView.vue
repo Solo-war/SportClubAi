@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from './api/client.js'
 import StaffRetentionPanel from './StaffRetentionPanel.vue'
@@ -43,6 +43,18 @@ const reasonLabels = {
 const channelLabels = {
   inbox: 'Кабинет',
   email: 'Email',
+}
+
+const activeCampaignCount = computed(() => campaigns.value.filter((item) => item.status === 'active').length)
+const pausedCampaignCount = computed(() => campaigns.value.filter((item) => item.status !== 'active').length)
+const legacyCampaignCount = computed(() => campaigns.value.filter((item) => item.scope === 'legacy').length)
+
+function campaignBadgeClass(campaign) {
+  if (campaign.status === 'active') return 'lab-badge--accent status-badge--active'
+  if (campaign.scope === 'legacy' || campaign.pause_reason === 'LEGACY_SCOPE_UNASSIGNED') {
+    return 'lab-badge--warn status-badge--paused'
+  }
+  return 'status-badge--paused'
 }
 
 function formatChannels(channels) {
@@ -221,6 +233,25 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <div v-if="!loading && !error" class="lab-kpi-grid" aria-label="Сводка кампаний">
+      <div class="lab-kpi">
+        <div class="lab-kpi-label">Всего кампаний</div>
+        <div class="lab-kpi-value lab-num">{{ campaigns.length }}</div>
+      </div>
+      <div class="lab-kpi">
+        <div class="lab-kpi-label">Активных</div>
+        <div class="lab-kpi-value lab-num">{{ activeCampaignCount }}</div>
+      </div>
+      <div class="lab-kpi">
+        <div class="lab-kpi-label">Приостановлено</div>
+        <div class="lab-kpi-value lab-num">{{ pausedCampaignCount }}</div>
+      </div>
+      <div v-if="admin && legacyCampaignCount > 0" class="lab-kpi">
+        <div class="lab-kpi-label">Требуют назначения</div>
+        <div class="lab-kpi-value lab-num">{{ legacyCampaignCount }}</div>
+      </div>
+    </div>
+
     <StaffRetentionPanel v-if="!admin" @apply-draft="applyCampaignDraft" />
 
     <section aria-labelledby="create-campaign-title">
@@ -283,14 +314,14 @@ onBeforeUnmount(() => {
       <article v-for="campaign in campaigns" :key="campaign.id" class="form-panel campaign-card">
         <div class="campaign-head">
           <h3>{{ campaign.name }}</h3>
-          <span class="status-badge" :class="campaign.status === 'active' ? 'status-badge--active' : 'status-badge--paused'">
+          <span class="status-badge lab-badge" :class="campaignBadgeClass(campaign)">
             {{ campaign.status === 'active' ? 'Активна' : 'Приостановлена' }}
           </span>
         </div>
         <p v-if="campaign.scope"><strong>Область:</strong> {{ scopeLabels[campaign.scope] }}</p>
         <p v-if="campaign.owner_id"><strong>Владелец:</strong> {{ owners.find(owner => owner.id === campaign.owner_id)?.username ?? campaign.owner_id }}</p>
-        <p v-if="campaign.pause_reason" role="status">{{ campaign.pause_reason === 'LEGACY_SCOPE_UNASSIGNED' ? 'Требуется назначить владельца и область кампании' : campaign.pause_reason }}</p>
-        <p><strong>Порог:</strong> {{ campaign.absence_days_threshold }} дн. · <strong>Каналы:</strong> {{ formatChannels(campaign.channels) }}</p>
+        <p v-if="campaign.pause_reason" role="status" class="legacy-warning">{{ campaign.pause_reason === 'LEGACY_SCOPE_UNASSIGNED' ? 'Требуется назначить владельца и область кампании' : campaign.pause_reason }}</p>
+        <p><strong>Порог:</strong> <span class="lab-num">{{ campaign.absence_days_threshold }} дн.</span> · <strong>Каналы:</strong> {{ formatChannels(campaign.channels) }}</p>
         <p><strong>Заголовок:</strong> {{ campaign.subject_template }}</p>
         <p>{{ campaign.body_template }}</p>
         <p v-if="campaign.action_path"><strong>Действие:</strong> <code>{{ campaign.action_path }}</code></p>
@@ -318,23 +349,40 @@ onBeforeUnmount(() => {
 
         <div v-if="audienceByCampaign[campaign.id] && !audienceLoading[campaign.id]" class="audience-box">
           <p v-if="!audienceByCampaign[campaign.id].length" class="empty-audience">Подходящих получателей пока нет</p>
-          <ul v-else class="audience-list">
-            <li v-for="candidate in audienceByCampaign[campaign.id]" :key="candidate.client_id">
-              <div class="candidate-row">
-                <strong>{{ candidate.client_id }}</strong>
-                <span>Дней без визита: {{ candidate.days_absent }}</span>
-                <span class="status-badge" :class="candidate.eligible ? 'status-badge--active' : 'status-badge--paused'">
-                  {{ candidate.eligible ? 'Подходит под порог' : ((candidate.reason_codes ?? []).includes('BELOW_THRESHOLD') ? 'Порог не достигнут' : 'Не отправляется') }}
-                </span>
-                <span v-if="candidate.early_signal" class="status-badge status-badge--early">
-                  Ранний OWL-сигнал
-                </span>
-              </div>
-              <p class="candidate-reasons">
-                {{ (candidate.reason_codes ?? []).map((code) => reasonLabels[code] ?? code).join(' · ') }}
-              </p>
-            </li>
-          </ul>
+          <div v-else class="lab-table-wrap">
+            <table class="audience-table">
+              <thead>
+                <tr>
+                  <th>Клиент</th>
+                  <th>Дней без визита</th>
+                  <th>Статус</th>
+                  <th>Причины</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="candidate in audienceByCampaign[campaign.id]" :key="candidate.client_id">
+                  <td><strong>{{ candidate.client_id }}</strong></td>
+                  <td class="lab-num">{{ candidate.days_absent }}</td>
+                  <td>
+                    <div class="candidate-badges">
+                      <span
+                        class="status-badge lab-badge"
+                        :class="candidate.eligible ? 'lab-badge--accent status-badge--active' : 'status-badge--paused'"
+                      >
+                        {{ candidate.eligible ? 'Подходит под порог' : ((candidate.reason_codes ?? []).includes('BELOW_THRESHOLD') ? 'Порог не достигнут' : 'Не отправляется') }}
+                      </span>
+                      <span v-if="candidate.early_signal" class="status-badge lab-badge lab-badge--warn status-badge--early">
+                        Ранний OWL-сигнал
+                      </span>
+                    </div>
+                  </td>
+                  <td class="candidate-reasons">
+                    {{ (candidate.reason_codes ?? []).map((code) => reasonLabels[code] ?? code).join(' · ') }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </article>
     </section>
@@ -349,25 +397,23 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.staff-campaigns { width: min(100% - 2rem, 58rem); display: grid; gap: 1.5rem; }
+.staff-campaigns { width: min(100% - 2rem, 64rem); display: grid; gap: 1.5rem; }
 .eyebrow { margin: 0 0 .35rem; color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-h1 { margin: 0; font-size: clamp(2rem, 5vw, 3rem); }
-h2 { margin: 0 0 .75rem; font-size: 1.35rem; }
+h1 { margin: 0; font-size: clamp(1.75rem, 4vw, 2.5rem); }
+h2 { margin: 0 0 .75rem; font-size: 1.3rem; }
 .intro { margin: .5rem 0 0; color: var(--text-muted); }
 .error-panel { border-color: var(--danger); }
 .error-panel p { margin: 0; }
 .campaigns-section { display: grid; gap: 1rem; }
 .campaign-card p, .campaign-card h3 { margin: 0; overflow-wrap: anywhere; }
 .campaign-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
-.status-badge { font-size: .8rem; font-weight: 700; padding: .2rem .6rem; border-radius: 999px; border: 1px solid var(--border); }
-.status-badge--active { border-color: var(--accent); color: var(--accent); }
 .status-badge--paused { color: var(--text-muted); }
-.status-badge--early { border-color: #d7b46a; color: #f1d48a; }
+.legacy-warning { padding: .6rem .85rem; border: 1px solid var(--warning); border-radius: var(--radius); background: var(--warning-soft); color: var(--warning); font-size: .9rem; }
 .empty-state, .empty-audience { margin: 0; color: var(--text-muted); }
-.audience-box { padding-top: .75rem; border-top: 1px solid var(--border); }
-.audience-list { display: grid; gap: .75rem; margin: 0; padding-left: 1.25rem; }
-.candidate-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
-.candidate-reasons { margin: .25rem 0 0; color: var(--text-muted); font-size: .9rem; }
-.staff-links { display: flex; flex-wrap: wrap; gap: 1rem; }
-textarea { font: inherit; padding: .55rem .75rem; border: 1px solid var(--field-border); border-radius: .65rem; background: var(--surface-elevated); color: var(--text-primary); }
+.audience-box { padding-top: .85rem; border-top: 1px solid var(--border); }
+.audience-table { min-width: 36rem; }
+.candidate-badges { display: flex; flex-wrap: wrap; gap: .35rem; }
+.candidate-reasons { color: var(--text-muted); font-size: .85rem; }
+.staff-links { display: flex; flex-wrap: wrap; gap: 1rem; padding-top: .5rem; border-top: 1px solid var(--border); }
+textarea { font: inherit; padding: .55rem .75rem; border: 1px solid var(--field-border); border-radius: var(--radius); background: var(--surface-elevated); color: var(--text-primary); }
 </style>

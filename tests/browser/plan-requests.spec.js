@@ -28,7 +28,7 @@ test('выделяет выбранный вариант, сохраняет с�
   expect(visual[1].y).toBeGreaterThan(visual[0].y)
   expect(visual[0].background).not.toBe(visual[1].background)
   expect(visual[0].border).not.toBe(visual[1].border)
-  expect(visual[0].background).toBe('rgb(34, 40, 32)')
+  expect(visual[0].background).toBe('rgb(32, 39, 36)')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
@@ -70,7 +70,7 @@ test('показывает учебные варианты с различимы
   const styles = await cards.evaluateAll((items) => items.map((item) => ({ y: item.getBoundingClientRect().y, background: getComputedStyle(item).backgroundColor })))
   expect(styles[1].y).toBeGreaterThan(styles[0].y)
   expect(styles[0].background).not.toBe(styles[1].background)
-  expect(styles[0].background).toBe('rgb(34, 40, 32)')
+  expect(styles[0].background).toBe('rgb(32, 39, 36)')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 

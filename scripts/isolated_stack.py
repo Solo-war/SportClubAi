@@ -73,7 +73,7 @@ def main():
         env = {**os.environ, **{key: uuid4().hex for key in (
             "POSTGRES_PASSWORD", "TRAINING_DB_PASSWORD", "ENGAGEMENT_DB_PASSWORD",
             "SERVICE_KEY", "DEMO_PASSWORD", "ML_DEMO_PASSWORD",
-        )}, "COMPOSE_FILE": f"compose.yaml:{override}", "COMPOSE_PROFILES": "",
+        )}, "COMPOSE_FILE": os.pathsep.join(["compose.yaml", str(override)]), "COMPOSE_PROFILES": "",
             "COMPOSE_PROJECT_NAME": project, "TEST_COMPOSE_PROJECT": project,
             "AUDIT_TEST_MARKER": marker, "PLAN_CATALOG_SOURCE": "synthetic",
             "LOAD_ADJUSTMENT_POLICY": "demo", "COOKIE_SECURE": "false",

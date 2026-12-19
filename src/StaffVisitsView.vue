@@ -94,28 +94,50 @@ visitedAt.value = localNow()
       <label>UUID клиента<input v-model="clientId" type="text" :disabled="pending" /></label>
       <button type="button" :disabled="pending || !clientId.trim()" @click="load()">Найти посещения</button>
     </div>
-    <p v-if="error" role="alert">{{ error.message }} <button v-if="attempt && showingClient" type="button" :disabled="pending" @click="confirm">Повторить подтверждение</button></p>
+    <div v-if="error" class="form-panel error-panel" role="alert">
+      <p>{{ error.message }}</p>
+      <div v-if="attempt && showingClient" class="form-actions">
+        <button type="button" :disabled="pending" @click="confirm">Повторить подтверждение</button>
+      </div>
+    </div>
     <p v-if="notice" role="status">{{ notice }}</p>
     <template v-if="showingClient">
-      <p>Клиент: {{ activeClient }}</p>
-      <p>Последнее посещение: {{ lastVisitedAt ? new Date(lastVisitedAt).toLocaleString('ru-RU') : 'пока нет' }}</p>
+      <div class="lab-row client-summary">
+        <p>Клиент: <strong>{{ activeClient }}</strong></p>
+        <p>Последнее посещение: <span class="lab-num">{{ lastVisitedAt ? new Date(lastVisitedAt).toLocaleString('ru-RU') : 'пока нет' }}</span></p>
+      </div>
       <div class="form-panel">
         <label>Дата и время посещения<input v-model="visitedAt" type="datetime-local" step="1" :disabled="pending" @input="changed" /></label>
-        <button type="button" :disabled="pending || !visitedAt" @click="confirm">Подтвердить посещение</button>
+        <div class="form-actions">
+          <button type="button" class="lab-btn-primary" :disabled="pending || !visitedAt" @click="confirm">Подтвердить посещение</button>
+        </div>
       </div>
-      <section><h2>История посещений</h2>
-        <p v-if="!visits.length">У клиента пока нет подтверждённых посещений</p>
-        <ul><li v-for="visit in visits" :key="visit.visit_id">{{ new Date(visit.visited_at).toLocaleString('ru-RU') }}</li></ul>
-        <button v-if="hasMore" type="button" :disabled="pending" @click="load(false)">Загрузить ещё</button>
+      <section class="lab-card visits-section">
+        <h2>История посещений</h2>
+        <p v-if="!visits.length" class="empty-state">У клиента пока нет подтверждённых посещений</p>
+        <ul v-else class="visits-list">
+          <li v-for="visit in visits" :key="visit.visit_id" class="lab-row lab-num">{{ new Date(visit.visited_at).toLocaleString('ru-RU') }}</li>
+        </ul>
+        <div v-if="hasMore" class="form-actions">
+          <button type="button" :disabled="pending" @click="load(false)">Загрузить ещё</button>
+        </div>
       </section>
     </template>
-    <p><RouterLink to="/staff/training/reviews">К проверке планов</RouterLink></p>
-    <p><RouterLink to="/staff/engagement/campaigns">Кампании</RouterLink> · <RouterLink to="/staff/engagement/deliveries">История отправок</RouterLink></p>
+    <nav class="staff-links" aria-label="Разделы сотрудника">
+      <RouterLink to="/staff/training/reviews">К проверке планов</RouterLink>
+      <RouterLink to="/staff/engagement/campaigns">Кампании</RouterLink>
+      <RouterLink to="/staff/engagement/deliveries">История отправок</RouterLink>
+    </nav>
   </main>
 </template>
 
 <style scoped>
-.staff-visits { width: min(100% - 2rem, 58rem); display: grid; gap: 1.5rem; }
-.eyebrow { color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-.form-panel, label { display: grid; gap: .75rem; }
+.staff-visits { width: min(100% - 2rem, 64rem); display: grid; gap: 1.25rem; }
+.eyebrow { margin: 0 0 .35rem; color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.error-panel { border-color: var(--danger); }
+.error-panel p, .client-summary p, .visits-section h2, .empty-state { margin: 0; }
+.client-summary { display: grid; gap: .35rem; overflow-wrap: anywhere; }
+.empty-state { color: var(--text-muted); }
+.visits-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.staff-links { display: flex; flex-wrap: wrap; gap: 1rem; padding-top: .5rem; border-top: 1px solid var(--border); }
 </style>

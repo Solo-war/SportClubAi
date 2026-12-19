@@ -52,6 +52,13 @@ const cancelLabels = {
 
 const campaignNames = computed(() => new Map(campaigns.value.map((c) => [c.id, c.name])))
 
+function deliveryBadgeClass(status) {
+  if (status === 'sent') return 'lab-badge--accent status-badge--sent'
+  if (status === 'failed') return 'lab-badge--danger status-badge--failed'
+  if (status === 'uncertain') return 'lab-badge--warn status-badge--uncertain'
+  return `status-badge--${status}`
+}
+
 function campaignLabel(item) {
   if (item.campaign_name) return item.campaign_name
   if (item.campaign_id) return campaignNames.value.get(item.campaign_id) ?? item.campaign_id
@@ -187,7 +194,7 @@ onBeforeUnmount(() => {
       <article v-for="item in deliveries" :key="item.id" class="form-panel delivery-card">
         <div class="delivery-head">
           <strong>{{ item.subject }}</strong>
-          <span class="status-badge" :class="`status-badge--${item.status}`">
+          <span class="status-badge lab-badge" :class="deliveryBadgeClass(item.status)">
             {{ statusLabels[item.status] ?? item.status }}
           </span>
         </div>
@@ -197,8 +204,8 @@ onBeforeUnmount(() => {
           <strong>Кампания:</strong> {{ campaignLabel(item) }}
         </p>
         <p>
-          <strong>Создано:</strong> {{ formatDate(item.created_at) }} ·
-          <strong>Отправлено:</strong> {{ formatDate(item.sent_at) }}
+          <strong>Создано:</strong> <span class="lab-num">{{ formatDate(item.created_at) }}</span> ·
+          <strong>Отправлено:</strong> <span class="lab-num">{{ formatDate(item.sent_at) }}</span>
         </p>
         <div class="form-actions">
           <button
@@ -214,8 +221,8 @@ onBeforeUnmount(() => {
           <p v-if="item.reason_code"><strong>Основание:</strong> {{ reasonLabels[item.reason_code] ?? item.reason_code }}</p>
           <p v-if="item.cancel_reason"><strong>Причина отмены:</strong> {{ cancelLabels[item.cancel_reason] ?? item.cancel_reason }}</p>
           <ul v-if="item.attempts?.length" class="attempt-list">
-            <li v-for="attempt in item.attempts" :key="attempt.id">
-              <span>{{ formatDate(attempt.attempted_at) }} · {{ channelLabels[attempt.channel] ?? attempt.channel }} · {{ attemptStatusLabels[attempt.status] ?? attempt.status }}</span>
+            <li v-for="attempt in item.attempts" :key="attempt.id" class="lab-row">
+              <span class="lab-num">{{ formatDate(attempt.attempted_at) }}</span> · {{ channelLabels[attempt.channel] ?? attempt.channel }} · {{ attemptStatusLabels[attempt.status] ?? attempt.status }}
               <p v-if="attempt.error_message" class="attempt-error">{{ attempt.error_message }}</p>
             </li>
           </ul>
@@ -237,9 +244,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.staff-deliveries { width: min(100% - 2rem, 58rem); display: grid; gap: 1.5rem; }
+.staff-deliveries { width: min(100% - 2rem, 64rem); display: grid; gap: 1.5rem; }
 .eyebrow { margin: 0 0 .35rem; color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-h1 { margin: 0; font-size: clamp(2rem, 5vw, 3rem); }
+h1 { margin: 0; font-size: clamp(1.75rem, 4vw, 2.5rem); }
 .intro { margin: .5rem 0 0; color: var(--text-muted); }
 .error-panel { border-color: var(--danger); }
 .error-panel p { margin: 0; }
@@ -247,13 +254,9 @@ h1 { margin: 0; font-size: clamp(2rem, 5vw, 3rem); }
 .deliveries-list { display: grid; gap: 1rem; }
 .delivery-card p { margin: 0; overflow-wrap: anywhere; }
 .delivery-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
-.status-badge { font-size: .8rem; font-weight: 700; padding: .2rem .6rem; border-radius: 999px; border: 1px solid var(--border); }
-.status-badge--sent { border-color: var(--accent); color: var(--accent); }
-.status-badge--failed { border-color: var(--danger); color: var(--danger); }
-.status-badge--uncertain { border-color: #d7b46a; color: #f1d48a; }
 .status-badge--cancelled, .status-badge--queued { color: var(--text-muted); }
-.delivery-details { display: grid; gap: .5rem; padding-top: .75rem; border-top: 1px solid var(--border); }
-.attempt-list { display: grid; gap: .5rem; margin: 0; padding-left: 1.25rem; }
-.attempt-error { margin: .25rem 0 0; color: var(--danger); font-size: .9rem; }
-.staff-links { display: flex; flex-wrap: wrap; gap: 1rem; }
+.delivery-details { display: grid; gap: .6rem; padding-top: .85rem; border-top: 1px solid var(--border); }
+.attempt-list { list-style: none; display: grid; gap: .5rem; margin: 0; padding: 0; }
+.attempt-error { margin: .35rem 0 0; color: var(--danger); font-size: .88rem; }
+.staff-links { display: flex; flex-wrap: wrap; gap: 1rem; padding-top: .5rem; border-top: 1px solid var(--border); }
 </style>

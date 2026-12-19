@@ -332,3 +332,20 @@ def test_metrics_include_baseline_and_counts(tmp_path):
     assert 0.0 <= metrics["baseline_hit_at_3"] <= 1.0
     assert 0.0 <= metrics["baseline_ndcg_at_3"] <= 1.0
 
+
+def test_non_default_seed_aligns_behavior_silhouette_with_candidates(tmp_path):
+    from backend.ml.synthetic import make_dataset
+    from backend.ml.train import HISTORY_FEATURES, _fit, train_models
+
+    as_of = datetime(2026, 12, 18, tzinfo=timezone.utc)
+    dataset = make_dataset(77, 40, as_of)
+    _, _, kmeans = _fit("behavior", dataset.history, HISTORY_FEATURES, as_of, seed=77)
+    _, _, logreg = _fit("risk", dataset.history, HISTORY_FEATURES, as_of, seed=77)
+    assert kmeans.random_state == 77
+    assert logreg.random_state == 77
+
+    metrics = train_models(tmp_path, seed=77, as_of=as_of, n_clients=100)
+    k3 = next(c for c in metrics["behavior_k_candidates"] if c["k"] == 3)
+    assert k3["validation_silhouette"] == pytest.approx(metrics["behavior_silhouette"])
+
+

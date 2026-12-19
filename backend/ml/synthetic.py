@@ -129,9 +129,6 @@ def _events(client_id: UUID, weekdays: list[int], end: datetime):
         date = today - days * DAY
         if date.isoweekday() not in weekdays:
             continue
-        # Не обрываем посещаемость в последние 90 дней (минимум 3 месяца).
-        if stop and days <= stop and days > 90:
-            continue
         probability = frequency * (min(1, (days - stop) / 45) if stop else 1)
         if visits and rng.random() > probability:
             continue

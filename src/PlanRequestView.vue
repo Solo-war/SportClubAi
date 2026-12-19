@@ -387,7 +387,7 @@ watch(() => route.fullPath, () => {
     </template>
 
     <p v-if="selectedId && !result?.confirmation && !terminalLoadFailure()">
-      <button type="button" :disabled="pending" @click="confirmSelection">{{ result?.mode === 'adjust_load' ? 'Подтвердить изменение нагрузки' : 'Подтвердить план' }}</button>
+      <button type="button" class="lab-btn-primary" :disabled="pending" @click="confirmSelection">{{ result?.mode === 'adjust_load' ? 'Подтвердить изменение нагрузки' : 'Подтвердить план' }}</button>
     </p>
     <p v-if="route.params.requestId && !result?.confirmation">
       <RouterLink :to="result?.mode === 'adjust_load' ? '/app/workouts' : replacementUrl()">
@@ -415,7 +415,7 @@ watch(() => route.fullPath, () => {
 .option-level { color: var(--text-muted); }
 .result-option > div:not(.form-actions) { overflow-wrap: anywhere; }
 .result-option .form-actions { align-items: center; margin-top: auto; }
-.result-option button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: #172019; font-weight: 750; }
+.result-option button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); font-weight: 700; }
 .result-option button[aria-pressed='false'] { border-color: var(--accent); color: var(--accent); }
 .result-option .sessions { display: grid; min-width: 0; gap: .75rem; margin-block: .25rem; }
 .sessions li { min-width: 0; overflow-wrap: anywhere; }

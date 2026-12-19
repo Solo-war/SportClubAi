@@ -234,13 +234,14 @@ class MainActivity : Activity() {
         signingOut = true
         toolbarActions.forEach { it.isEnabled = false }
         val api = ActivityImportApi()
+        val appContext = applicationContext
         api.currentCookie()?.let { cookie ->
             // Revoke the session captured at logout, even if a new login begins while the server responds.
             CoroutineScope(Dispatchers.Main.immediate).launch {
                 try {
                     api.logout(cookie)
                 } catch (_: Exception) {
-                    if (!isDestroyed) Toast.makeText(this@MainActivity,
+                    Toast.makeText(appContext,
                         "Сессия на устройстве удалена. Сервер не подтвердил выход.", Toast.LENGTH_LONG).show()
                 }
             }
