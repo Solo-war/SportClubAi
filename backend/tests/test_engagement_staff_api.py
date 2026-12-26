@@ -798,3 +798,22 @@ def test_campaign_action_path_rejects_external_or_protocol_relative_urls(staff_a
         assert response.status_code == 422, f"Expected 422 for {bad!r}, got {response.status_code}"
     ok = web.post("/api/v1/staff/engagement/campaigns", headers=headers, json={**base, "action_path": "/app/plans/current"})
     assert ok.status_code == 201 and ok.json()["action_path"] == "/app/plans/current"
+
+
+def test_campaign_subject_template_rejects_crlf(staff_api_client):
+    web, _, as_actor = staff_api_client
+    headers = as_actor(uuid4())
+    base = {
+        "name": "Header safety test",
+        "absence_days_threshold": 14,
+        "channels": ["email"],
+        "body_template": "Текст напоминания",
+    }
+    for bad_subject in ("Привет\nBcc: evil@example.com", "Привет\r\nЗаголовок"):
+        resp = web.post("/api/v1/staff/engagement/campaigns", headers=headers, json={**base, "subject_template": bad_subject})
+        assert resp.status_code == 422, f"Expected 422 for {bad_subject!r}, got {resp.status_code}"
+    created = web.post("/api/v1/staff/engagement/campaigns", headers=headers, json={**base, "subject_template": "Нормальная тема"})
+    assert created.status_code == 201
+    cid = created.json()["id"]
+    patched = web.patch(f"/api/v1/staff/engagement/campaigns/{cid}", headers=headers, json={"subject_template": "Сломанная\nтема"})
+    assert patched.status_code == 422

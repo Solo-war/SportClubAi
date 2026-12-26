@@ -159,3 +159,16 @@ def test_educational_catalog_cannot_be_loaded_as_production(tmp_path):
     copied.write_bytes((ROOT / "backend/demo/owl/supplement.json").read_bytes())
     with pytest.raises(SupplementError):
         load_supplement(copied, ontology)
+
+
+def test_catalog_ready_reports_supplement_unavailable_when_profile_mismatches(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.catalog import main as catalog_main
+
+    monkeypatch.delenv("PLAN_CATALOG_SOURCE", raising=False)
+    monkeypatch.setenv("OWL_EDUCATIONAL_PROFILE", "1")
+    monkeypatch.delenv("CATALOG_SUPPLEMENT_PATH", raising=False)
+    with TestClient(catalog_main.app) as client:
+        resp = client.get("/health/ready")
+        assert resp.status_code == 503
+        assert resp.json()["reason"] == "SUPPLEMENT_UNAVAILABLE"

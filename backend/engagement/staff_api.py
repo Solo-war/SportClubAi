@@ -75,6 +75,13 @@ def _normalize_required_text(value: str, *, max_length: int | None, label: str) 
     return cleaned
 
 
+def _normalize_subject_template(value: str) -> str:
+    cleaned = _normalize_required_text(value, max_length=200, label="Заголовок сообщения")
+    if "\r" in cleaned or "\n" in cleaned:
+        raise ValueError("Заголовок сообщения не должен содержать переносы строк")
+    return cleaned
+
+
 def _normalize_action_path(value: str | None) -> str | None:
     if value is None:
         return None
@@ -135,7 +142,7 @@ class CampaignCreate(BaseModel):
     @field_validator("subject_template")
     @classmethod
     def _validate_subject(cls, value: str) -> str:
-        return _normalize_required_text(value, max_length=200, label="Заголовок сообщения")
+        return _normalize_subject_template(value)
 
     @field_validator("body_template")
     @classmethod
@@ -178,7 +185,7 @@ class CampaignUpdate(BaseModel):
     def _validate_subject(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        return _normalize_required_text(value, max_length=200, label="Заголовок сообщения")
+        return _normalize_subject_template(value)
 
     @field_validator("body_template")
     @classmethod
@@ -286,7 +293,7 @@ def _require_campaign(db: Session, campaign_id: UUID, manager: CampaignManager, 
     stmt = select(Campaign).where(Campaign.id == campaign_id)
     if manager.role != "admin":
         stmt = stmt.where(Campaign.owner_id == manager.actor_id)
-    campaign = db.scalar(stmt.with_for_update(key_share=True) if lock else stmt)
+    campaign = db.scalar(stmt.with_for_update() if lock else stmt)
     if campaign is None:
         raise ApiError(404, "NOT_FOUND", "Кампания не найдена")
     return campaign

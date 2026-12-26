@@ -366,7 +366,7 @@ def deliver_message_now(
             message.status = "uncertain"
             db.commit()
             return "uncertain"
-        except (smtplib.SMTPException, OSError) as exc:
+        except (smtplib.SMTPException, OSError, ValueError) as exc:
             db.add(
                 DeliveryAttempt(
                     id=uuid4(),

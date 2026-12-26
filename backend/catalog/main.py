@@ -60,10 +60,13 @@ def ready(response: Response):
         return {"status": "ready", "source": "synthetic"}
     ontology = getattr(app.state, "ontology", None)
     supplement = getattr(app.state, "supplement", None)
+    if getattr(app.state, "supplement_error", None) is not None:
+        response.status_code = 503
+        return {"status": "not_ready", "reason": "SUPPLEMENT_UNAVAILABLE"}
     if ontology is None or getattr(app.state, "ontology_error", None) is not None:
         response.status_code = 503
         return {"status": "not_ready", "reason": "ONTOLOGY_UNAVAILABLE"}
-    if supplement is None or getattr(app.state, "supplement_error", None) is not None:
+    if supplement is None:
         response.status_code = 503
         return {"status": "not_ready", "reason": "SUPPLEMENT_UNAVAILABLE"}
     from backend.catalog.supplement import catalog_version

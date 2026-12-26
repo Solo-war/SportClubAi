@@ -379,3 +379,59 @@ def test_scope_fetch_unavailable_keeps_due_schedule(engagement_session, monkeypa
             assert ensure_utc(summary.next_check_at) == now
             assert db.scalars(select(Message)).all() == []
         assert len(queue_due_campaign_messages(db, now=now)) == 1
+
+
+def test_deliver_email_marks_invalid_header_value_error_as_failed(engagement_session, monkeypatch):
+    from backend.engagement.campaigns import deliver_message_now
+    from backend.engagement.mailer import send_smtp_email
+    from backend.engagement.models import DeliveryAttempt
+
+    owner_id, client_id = uuid4(), uuid4()
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(
+        "backend.engagement.campaigns.campaign_membership",
+        lambda campaigns: {c.id: {client_id} for c in campaigns},
+    )
+    with engagement_session.begin() as db:
+        campaign = Campaign(
+            name="Legacy newline subject",
+            owner_id=owner_id,
+            scope="assigned",
+            status="active",
+            absence_days_threshold=14,
+            channels=["email"],
+            subject_template="Тема\nс переносом",
+            body_template="Текст",
+        )
+        db.add(campaign)
+        db.flush()
+        db.add(DeliveryPreference(
+            client_id=client_id, inbox_enabled=False, email_enabled=True, email_address="user@example.test",
+        ))
+        db.add(ActivitySummary(
+            client_id=client_id,
+            last_visit_id=uuid4(),
+            last_visited_at=now - timedelta(days=15),
+            next_check_at=now,
+            absence_period_key="p-crlf",
+        ))
+        msg = Message(
+            campaign_id=campaign.id,
+            client_id=client_id,
+            channel="email",
+            absence_period_key="p-crlf",
+            status="queued",
+            subject="Тема\nс переносом",
+            body="Текст",
+            reason_code="ABSENCE_THRESHOLD_REACHED",
+        )
+        db.add(msg)
+        db.flush()
+        msg_id = msg.id
+    with engagement_session() as db:
+        outcome = deliver_message_now(db, msg_id, now=now, send_email=send_smtp_email)
+        assert outcome == "failed"
+        saved = db.get(Message, msg_id)
+        assert saved.status == "failed"
+        attempts = db.scalars(select(DeliveryAttempt).where(DeliveryAttempt.message_id == msg_id)).all()
+        assert len(attempts) == 1 and attempts[0].status == "failed"
