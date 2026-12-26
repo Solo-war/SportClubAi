@@ -209,6 +209,10 @@ function mergeUpdatedRisk(clientId, data) {
             risk_source: payload.risk_source ?? item.risk_source,
             risk_model_version: payload.risk_model_version ?? item.risk_model_version,
             risk_updated_at: payload.risk_updated_at ?? item.risk_updated_at,
+            early_signal:
+              typeof payload.early_signal === 'boolean'
+                ? payload.early_signal
+                : (item.days_absent ?? 0) >= 7 && Number(payload.risk_score) >= 0.5,
           }
         : item,
     )
@@ -652,7 +656,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.retention-section { display: grid; gap: 1rem; }
+.retention-section { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 1rem; }
 .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
 .section-head h2 { margin: 0; font-size: 1.3rem; }
 .error-panel { border-color: var(--danger); }
@@ -667,14 +671,14 @@ onBeforeUnmount(() => {
 .status-badge--paused { color: var(--text-muted); }
 .client-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; }
 .risk-meta { color: var(--text-muted); font-size: .88rem; }
-.client-subsection { display: grid; gap: .75rem; padding-top: .85rem; border-top: 1px solid var(--border); }
+.client-subsection { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: .75rem; padding-top: .85rem; border-top: 1px solid var(--border); }
 .client-subsection h4 { font-size: .95rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
 .risk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; align-items: end; }
 .risk-block { display: grid; gap: .5rem; align-content: start; }
 .risk-block label, .dss-controls label { display: grid; gap: .35rem; font-size: .88rem; }
 .dss-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1rem; }
 .checkbox-inline { display: inline-flex !important; align-items: center; gap: .4rem; min-height: 2.6rem; }
-.ml-prediction, .dss-result { display: grid; gap: .75rem; padding: .9rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-elevated); }
+.ml-prediction, .dss-result { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: .75rem; padding: .9rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-elevated); }
 .close-call-banner { display: grid; gap: .4rem; padding: .75rem 1rem; border: 1px solid var(--warning); border-left-width: 4px; border-radius: var(--radius); background: var(--warning-soft); color: var(--text-primary); }
 .close-call-list { margin: 0; padding-left: 1.25rem; }
 .tradeoff-note { font-size: .88rem; color: var(--text-muted); }

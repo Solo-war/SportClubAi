@@ -43,6 +43,10 @@ function formatDate(iso) {
   return iso ? new Date(iso).toLocaleString('ru-RU') : ''
 }
 
+function isSafeActionPath(path) {
+  return typeof path === 'string' && /^\/(?!\/)\S*$/.test(path)
+}
+
 async function handleUnauthorized(failure) {
   if (failure.status === 401) {
     sessionStorage.removeItem('sportclubai.role')
@@ -142,10 +146,10 @@ onBeforeUnmount(() => {
 
     <section v-if="loaded" class="messages-section" aria-label="Входящие сообщения">
       <div class="filter-tabs" role="group" aria-label="Фильтр сообщений">
-        <button type="button" :aria-pressed="filter === 'all'" @click="filter = 'all'">
+        <button type="button" class="lab-num" :aria-pressed="filter === 'all'" @click="filter = 'all'">
           Все ({{ items.length }})
         </button>
-        <button type="button" :aria-pressed="filter === 'unread'" @click="filter = 'unread'">
+        <button type="button" class="lab-num" :aria-pressed="filter === 'unread'" @click="filter = 'unread'">
           Непрочитанные ({{ unreadCount }})
         </button>
       </div>
@@ -167,16 +171,16 @@ onBeforeUnmount(() => {
             @click="markRead(item)"
           >
             <span class="message-title">{{ item.subject }}</span>
-            <span class="message-badge" :class="item.read_at ? 'message-badge--read' : 'message-badge--new'">
+            <span class="lab-badge" :class="item.read_at ? 'message-badge--read' : 'lab-badge--accent'">
               {{ item.read_at ? 'Прочитано' : 'Новое' }}
             </span>
           </button>
           <p class="message-body">{{ item.body }}</p>
           <p class="message-meta">
-            <span>{{ formatDate(item.sent_at ?? item.created_at) }}</span>
+            <span class="lab-num">{{ formatDate(item.sent_at ?? item.created_at) }}</span>
             <span v-if="item.reason_code"> · {{ reasonLabels[item.reason_code] ?? item.reason_code }}</span>
           </p>
-          <div v-if="item.action_path" class="form-actions">
+          <div v-if="isSafeActionPath(item.action_path)" class="form-actions">
             <RouterLink :to="item.action_path" class="action-link">
               {{ item.action_path === '/app/plans/current' ? 'Пересмотреть план' : 'Открыть' }}
             </RouterLink>
@@ -239,12 +243,10 @@ onBeforeUnmount(() => {
 .message-card--unread { border-color: var(--accent); }
 .message-trigger { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; width: 100%; text-align: left; font-weight: 700; }
 .message-title { overflow-wrap: anywhere; }
-.message-badge { font-size: .8rem; font-weight: 700; padding: .2rem .55rem; border-radius: 999px; border: 1px solid var(--border); }
-.message-badge--new { border-color: var(--accent); color: var(--accent); }
 .message-badge--read { color: var(--text-muted); }
 .message-body, .message-meta { margin: 0; overflow-wrap: anywhere; }
 .message-meta { color: var(--text-muted); font-size: .875rem; }
-.action-link { display: inline-flex; align-items: center; min-height: 2.5rem; padding: .4rem .9rem; border-radius: .65rem; background: var(--accent); color: #172019; font-weight: 700; text-decoration: none; }
+.action-link { display: inline-flex; align-items: center; min-height: 2.5rem; padding: .4rem .9rem; border-radius: var(--radius); background: var(--accent); color: var(--accent-contrast); font-weight: 700; text-decoration: none; }
 .checkbox-row { display: flex; align-items: center; gap: .6rem; }
 .cabinet-links { display: flex; flex-wrap: wrap; gap: 1rem; }
 </style>

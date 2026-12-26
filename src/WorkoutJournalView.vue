@@ -37,7 +37,9 @@ function localNow() {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 23)
 }
 function isoWithOffset(local) {
-  return new Date(local).toISOString()
+  const date = new Date(local)
+  if (Number.isNaN(date.getTime())) return null
+  return date.toISOString()
 }
 async function operationKey(body) {
   const bytes = new TextEncoder().encode(JSON.stringify(body))
@@ -93,8 +95,10 @@ function makeBody() {
       duration_seconds: position.prescription.kind === 'timed' ? Number(metric) : null })
   }
   if (!completed.length) return null
+  const startedIso = isoWithOffset(startedAt.value)
+  if (!startedIso) return null
   return { plan_version_id: s.plan_version_id, plan_session_id: s.plan_session_id,
-    started_at: isoWithOffset(startedAt.value), rpe: rpe.value === '' ? null : Number(rpe.value),
+    started_at: startedIso, rpe: rpe.value === '' ? null : Number(rpe.value),
     high_fatigue: fatigue.value === '' ? null : fatigue.value === 'true', results: completed }
 }
 async function save() {
@@ -151,31 +155,35 @@ onMounted(() => { startedAt.value = localNow(); void loadSessions(); void loadWo
       <label>Сильная усталость
         <select v-model="fatigue" :disabled="pending" @change="changed"><option value="">Не указано</option><option value="false">Нет</option><option value="true">Да</option></select>
       </label>
-      <fieldset v-for="position in selected?.positions ?? []" :key="position.item_id">
+      <fieldset v-for="position in selected?.positions ?? []" :key="position.item_id" class="position-fieldset">
         <legend>{{ position.display_name }}</legend>
-        <p>{{ position.prescription.sets }} подходов · {{ position.prescription.kind === 'timed' ? `${position.prescription.duration_seconds} секунд` : `${position.prescription.reps} повторений` }}</p>
-        <label :for="`sets-${position.item_id}`">Подходы — {{ position.display_name }}</label>
+        <p class="lab-num">{{ position.prescription.sets }} подходов · {{ position.prescription.kind === 'timed' ? `${position.prescription.duration_seconds} секунд` : `${position.prescription.reps} повторений` }}</p>
+        <label class="field-label" :for="`sets-${position.item_id}`">Подходы — {{ position.display_name }}</label>
         <input :id="`sets-${position.item_id}`" v-model="results[position.item_id].completed_sets" type="number" min="1" :disabled="pending" @input="changed" />
         <template v-if="position.prescription.kind === 'timed'">
-          <label :for="`duration-${position.item_id}`">Длительность, секунды — {{ position.display_name }}</label>
+          <label class="field-label" :for="`duration-${position.item_id}`">Длительность, секунды — {{ position.display_name }}</label>
           <input :id="`duration-${position.item_id}`" v-model="results[position.item_id].duration_seconds" type="number" min="1" :disabled="pending" @input="changed" />
         </template>
         <template v-else>
-          <label :for="`reps-${position.item_id}`">Повторения — {{ position.display_name }}</label>
+          <label class="field-label" :for="`reps-${position.item_id}`">Повторения — {{ position.display_name }}</label>
           <input :id="`reps-${position.item_id}`" v-model="results[position.item_id].reps" type="number" min="1" :disabled="pending" @input="changed" />
         </template>
       </fieldset>
-      <button type="button" :disabled="pending || !selected" @click="save">Сохранить тренировку</button>
+      <div class="form-actions">
+        <button type="button" class="lab-btn-primary" :disabled="pending || !selected" @click="save">Сохранить тренировку</button>
+      </div>
     </section>
     <section><h2>История</h2>
       <p v-if="workoutsError" role="alert">{{ workoutsError.message }} <button type="button" :disabled="workoutsPending" @click="loadWorkouts()">Повторить загрузку истории</button></p>
       <p v-if="workoutsLoaded && !workouts.length && !workoutsPending && !workoutsError">Здесь появятся записи после первой тренировки</p>
       <article v-for="w in workouts" :key="w.workout_id" class="form-panel workout-entry">
-        <h3>Версия {{ w.version_no }} · {{ new Date(w.started_at).toLocaleString('ru-RU') }}</h3>
-        <button v-if="loadAdjustmentEnabled" type="button" @click="router.push({ path: '/app/plans/new', query: { mode: 'adjust_load', workout_id: w.workout_id, base_plan_version_id: w.plan_version_id } })">Пересмотреть нагрузку</button>
-        <button type="button" @click="expanded[w.workout_id] = !expanded[w.workout_id]">Подробности тренировки</button>
-        <div v-if="expanded[w.workout_id]"><p>RPE: {{ w.rpe ?? 'не указано' }} · Сильная усталость: {{ w.high_fatigue === null ? 'не указано' : w.high_fatigue ? 'да' : 'нет' }}</p>
-          <ul><li v-for="result in w.results" :key="result.item_id">{{ result.display_name }}: {{ result.completed_sets }} подхода, {{ result.reps === null ? `${result.duration_seconds} секунд` : `${result.reps} повторений` }}</li></ul>
+        <h3 class="lab-num">Версия {{ w.version_no }} · {{ new Date(w.started_at).toLocaleString('ru-RU') }}</h3>
+        <div class="form-actions">
+          <button v-if="loadAdjustmentEnabled" type="button" @click="router.push({ path: '/app/plans/new', query: { mode: 'adjust_load', workout_id: w.workout_id, base_plan_version_id: w.plan_version_id } })">Пересмотреть нагрузку</button>
+          <button type="button" @click="expanded[w.workout_id] = !expanded[w.workout_id]">Подробности тренировки</button>
+        </div>
+        <div v-if="expanded[w.workout_id]" class="lab-row"><p class="lab-num">RPE: {{ w.rpe ?? 'не указано' }} · Сильная усталость: {{ w.high_fatigue === null ? 'не указано' : w.high_fatigue ? 'да' : 'нет' }}</p>
+          <ul class="lab-num"><li v-for="result in w.results" :key="result.item_id">{{ result.display_name }}: {{ result.completed_sets }} подхода, {{ result.reps === null ? `${result.duration_seconds} секунд` : `${result.reps} повторений` }}</li></ul>
         </div>
       </article>
       <button v-if="workoutsMore" type="button" :disabled="workoutsPending" @click="loadWorkouts(false)">Загрузить ещё записи</button>
@@ -186,10 +194,11 @@ onMounted(() => { startedAt.value = localNow(); void loadSessions(); void loadWo
 </template>
 
 <style scoped>
-.workout-journal { width: min(100% - 2rem, 58rem); display: grid; gap: 1.5rem; }
+.workout-journal { width: min(100% - 2rem, 58rem); display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
 .eyebrow { color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-.form-panel { display: grid; gap: 1rem; }
+.form-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 label { display: grid; gap: .35rem; }
-fieldset { display: grid; gap: .5rem; border: 1px solid var(--border); border-radius: .5rem; }
+.position-fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.position-fieldset .field-label { display: block; margin: .25rem 0 0; }
 .workout-entry { margin-block: 1rem; }
 </style>

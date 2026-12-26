@@ -83,6 +83,8 @@ def _normalize_action_path(value: str | None) -> str | None:
         return None
     if len(cleaned) > 120:
         raise ValueError("Путь действия не должен превышать 120 символов")
+    if not cleaned.startswith("/") or cleaned.startswith("//") or any(ch.isspace() for ch in cleaned):
+        raise ValueError("Путь действия должен начинаться с / и указывать на внутренний раздел приложения")
     return cleaned
 
 
@@ -504,6 +506,7 @@ class RiskUpdateResponse(BaseModel):
     current_status: AttendanceStatus
     previous_status: AttendanceStatus | None
     is_returning: bool
+    early_signal: bool = False
 
 
 class RecommendStrategyRequest(BaseModel):
@@ -629,6 +632,10 @@ def _to_risk_response(db: Session, client_id: UUID, result: RiskUpdateResult) ->
     if summary is not None:
         current_status, is_returning = effective_attendance_status(summary, result.risk_updated_at)
         previous_status = summary.previous_status
+        early_signal = is_early_owl_signal(
+            absence_days(summary.last_visited_at, result.risk_updated_at),
+            result.risk_score,
+        )
     else:
         current_status = result.current_status
         previous_status = result.previous_status
@@ -637,6 +644,7 @@ def _to_risk_response(db: Session, client_id: UUID, result: RiskUpdateResult) ->
             and result.previous_status == "sleeping"
             and result.returning_since is not None
         )
+        early_signal = False
     return RiskUpdateResponse(
         client_id=result.client_id,
         operation=result.operation,
@@ -649,6 +657,7 @@ def _to_risk_response(db: Session, client_id: UUID, result: RiskUpdateResult) ->
         current_status=current_status,
         previous_status=previous_status,
         is_returning=is_returning,
+        early_signal=early_signal,
     )
 
 

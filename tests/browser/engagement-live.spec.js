@@ -180,8 +180,9 @@ test('сквозной браузерный сценарий: кампания, 
       await btn.click()
       await expect(activeCard.getByText(client.id)).toBeVisible({ timeout: 2000 })
     }).toPass({ timeout: 15_000, intervals: [500] })
-    await expect(activeCard.getByText('Дней без визита: 15')).toBeVisible()
-    await expect(activeCard.getByText('Подходит под порог')).toBeVisible()
+    const candidateRow = activeCard.locator('.audience-table tbody tr').filter({ hasText: client.id })
+    await expect(candidateRow).toContainText('15')
+    await expect(candidateRow.getByText('Подходит под порог')).toBeVisible()
 
     // 3. Client logs in and enables email on /app/messages
     await clientPage.goto('/app/login')

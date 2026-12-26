@@ -9,7 +9,10 @@ export async function api(path, { method = 'GET', body, headers } = {}) {
   })
   const data = await response.json().catch(() => null)
   if (!response.ok || data === null) {
-    throw Object.assign(new Error(data?.error?.message ?? 'Сервис временно недоступен'), {
+    const fallback = response.status === 429
+      ? 'Слишком много попыток входа. Повторите позже.'
+      : 'Сервис временно недоступен'
+    throw Object.assign(new Error(data?.error?.message ?? fallback), {
       status: response.status,
       code: data?.error?.code,
       fields: data?.error?.field_errors ?? [],

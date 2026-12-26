@@ -250,7 +250,7 @@ watch(() => route.fullPath, () => {
     <p v-else-if="softReturnContext || result?.mode === 'soft_return'" class="request-intro">Щадящий возврат после перерыва на основе нечёткой модели нагрузки.</p>
     <p v-else class="request-intro">Сравните длительность и состав занятий перед подтверждением.</p>
     <p v-if="pending" role="status">{{ route.params.requestId ? 'Загружаем результат…' : 'Подбираем варианты…' }}</p>
-    <div v-if="error" role="alert">
+    <div v-if="error" class="form-panel plan-error" role="alert">
       <p>{{ error.message }}</p>
       <RouterLink v-if="error.code === 'PROFILE_INCOMPLETE'" to="/app/questionnaire">Открыть анкету</RouterLink>
       <RouterLink v-else-if="['REQUEST_ALREADY_CONFIRMED', 'PLAN_ALREADY_EXISTS'].includes(error.code)" to="/app/plans/current">Открыть текущий план</RouterLink>
@@ -282,7 +282,7 @@ watch(() => route.fullPath, () => {
         <button type="submit" :disabled="pending">Рассчитать щадящий возврат</button>
       </div>
     </form>
-    <button v-else-if="!route.params.requestId && !pending && !error" type="button" @click="generate">
+    <button v-else-if="!route.params.requestId && !pending && !error" type="button" class="lab-btn-primary" @click="generate">
       {{ loadContext ? 'Пересмотреть нагрузку' : replacementContext ? 'Подобрать замену' : 'Подобрать варианты' }}
     </button>
 
@@ -422,7 +422,8 @@ watch(() => route.fullPath, () => {
 .sessions > li { padding: .8rem 1rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface-elevated); }
 .sessions ul { margin-top: .35rem; }
 .diagnostics { margin-block: 1rem; }
-.educational-notice { margin-block: 1rem; border-left: 4px solid var(--accent); color: var(--text-primary); font-weight: 600; }
+.plan-error { margin-block: 1rem; border-color: var(--danger); background: var(--danger-soft); }
+.educational-notice { margin-block: 1rem; border-color: var(--warning); border-left: 4px solid var(--warning); background: var(--warning-soft); color: var(--text-primary); font-weight: 600; }
 .diagnostics ul { display: grid; gap: .65rem; margin: 0; padding: 0; list-style: none; }
 .diagnostics li { padding: .75rem 1rem; border: 1px solid var(--border); border-left-width: 4px; border-radius: .65rem; background: var(--surface-elevated); overflow-wrap: anywhere; }
 .diagnostics code { white-space: normal; overflow-wrap: anywhere; }

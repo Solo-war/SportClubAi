@@ -397,14 +397,14 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.staff-campaigns { width: min(100% - 2rem, 64rem); display: grid; gap: 1.5rem; }
+.staff-campaigns { width: min(100% - 2rem, 72rem); display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 1.5rem; }
 .eyebrow { margin: 0 0 .35rem; color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
 h1 { margin: 0; font-size: clamp(1.75rem, 4vw, 2.5rem); }
 h2 { margin: 0 0 .75rem; font-size: 1.3rem; }
 .intro { margin: .5rem 0 0; color: var(--text-muted); }
 .error-panel { border-color: var(--danger); }
 .error-panel p { margin: 0; }
-.campaigns-section { display: grid; gap: 1rem; }
+.campaigns-section { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 1rem; }
 .campaign-card p, .campaign-card h3 { margin: 0; overflow-wrap: anywhere; }
 .campaign-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
 .status-badge--paused { color: var(--text-muted); }

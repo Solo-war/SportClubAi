@@ -270,3 +270,56 @@ test('устаревший снимок плана без decision отобра�
   await expect(page.locator('.decision-explanation')).toHaveCount(0)
   expect(pageErrors).toEqual([])
 })
+
+test('текущий план показывает сохранённое объяснение СППР и подтягивает верхнюю навигацию в новой вкладке', async ({ page }) => {
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ json: { role: 'client' } }))
+  await page.route('**/api/v1/plans/current', (route) => route.fulfill({
+    json: {
+      current: {
+        plan_id: 'plan-dss',
+        plan_version_id: 'version-dss',
+        version_no: 2,
+        version_status: 'active',
+        execution_allowed: true,
+        blocked_reason: null,
+        reason_codes: [],
+        explanation: {
+          preferred_session_minutes: 25,
+          total_preference_distance: 0,
+          template_level_distance: 0,
+          ranking_source: 'dss',
+          decision: {
+            policy_version: 'training-dss-ahp-v1',
+            criteria: { duration_distance: 0, level_distance: 0 },
+            weights: { duration_distance: 0.666667, level_distance: 0.333333 },
+            contributions: { duration_distance: 0.666667, level_distance: 0.333333 },
+            score: 1.0,
+            pareto: true,
+            alternate_score: 1.0,
+            leader_changes: false,
+            pareto_excluded_count: 0,
+          },
+        },
+        sessions: [
+          {
+            weekday: 2,
+            estimated_total_minutes: 25,
+            positions: [
+              {
+                item_id: 'item-1',
+                exercise_iri: 'urn:exercise:squat',
+                display_name: 'Приседание',
+                prescription: { kind: 'reps', sets: 3, reps: 8, rest_seconds: 60 },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  }))
+  await page.goto('/app/plans/current')
+  await expect(page.locator('.lab-nav')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Выйти' })).toBeVisible()
+  await expect(page.locator('.decision-explanation')).toBeVisible()
+  await expect(page.getByText('СППР (МАИ + Парето)')).toBeVisible()
+})

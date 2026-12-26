@@ -781,3 +781,20 @@ def test_legacy_campaign_requires_explicit_admin_adoption(staff_api_client):
     with factory() as db:
         assert db.get(Message, mid).status == 'cancelled'
         assert db.get(Message, mid).cancel_reason == 'SCOPE_REVOKED'
+
+
+def test_campaign_action_path_rejects_external_or_protocol_relative_urls(staff_api_client):
+    web, _, as_actor = staff_api_client
+    headers = as_actor(uuid4())
+    base = {
+        "name": "Safe path test",
+        "absence_days_threshold": 14,
+        "channels": ["inbox"],
+        "subject_template": "Заголовок",
+        "body_template": "Текст напоминания",
+    }
+    for bad in ("//evil.example/phish", "https://evil.example/phish", "javascript:alert(1)", "app/plans", "/app /bad"):
+        response = web.post("/api/v1/staff/engagement/campaigns", headers=headers, json={**base, "action_path": bad})
+        assert response.status_code == 422, f"Expected 422 for {bad!r}, got {response.status_code}"
+    ok = web.post("/api/v1/staff/engagement/campaigns", headers=headers, json={**base, "action_path": "/app/plans/current"})
+    assert ok.status_code == 201 and ok.json()["action_path"] == "/app/plans/current"

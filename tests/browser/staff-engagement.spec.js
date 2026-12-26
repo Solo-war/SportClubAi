@@ -301,3 +301,59 @@ test('retention paging and search use server-authorized pages', async ({ page })
   expect(calls.at(-1).get('offset')).toBe('0')
   expect(calls.at(-1).get('q')).toBe('чужой')
 })
+
+test('staff campaigns and retention tables stay within 390px mobile viewport without horizontal overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => sessionStorage.setItem('sportclubai.role', 'staff'))
+  await page.route('**/api/v1/staff/engagement/campaigns', (route) => route.fulfill({
+    json: {
+      items: [{
+        id: 'camp-mobile',
+        name: 'Мобильная кампания',
+        owner_id: 'staff-1',
+        scope: 'assigned',
+        status: 'active',
+        absence_days_threshold: 14,
+        channels: ['inbox', 'email'],
+        subject_template: 'Возвращайтесь',
+        body_template: 'Текст напоминания',
+        action_path: '/app/plans/current',
+      }],
+    },
+  }))
+  await page.route('**/api/v1/staff/engagement/campaigns/camp-mobile/audience', (route) => route.fulfill({
+    json: {
+      items: [{
+        client_id: '11111111-1111-1111-1111-111111111111',
+        days_absent: 15,
+        eligible: true,
+        early_signal: true,
+        already_notified: false,
+        reasons: [],
+      }],
+    },
+  }))
+  await page.route('**/api/v1/staff/engagement/clients*', (route) => route.fulfill({
+    json: {
+      total: 1,
+      has_more: false,
+      items: [{
+        client_id: '11111111-1111-1111-1111-111111111111',
+        username: 'Клиент Мобильный',
+        visit_status: 'has_visits',
+        days_absent: 15,
+        current_status: 'sleeping',
+        is_returning: false,
+        early_signal: true,
+        risk_score: 0.62,
+        risk_source: 'manual',
+        risk_model_version: 'manual_prior_v1',
+        enabled_channels: ['inbox'],
+      }],
+    },
+  }))
+  await page.goto('/staff/engagement/campaigns')
+  await page.getByRole('button', { name: 'Посмотреть аудиторию' }).click()
+  await expect(page.locator('.audience-table')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})

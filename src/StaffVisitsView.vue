@@ -61,7 +61,15 @@ async function load(reset = true) {
 async function confirm() {
   if (pending.value || !showingClient.value) return
   const client = attempt?.client ?? activeClient.value
-  const body = attempt?.body ?? { visited_at: new Date(visitedAt.value).toISOString() }
+  let body = attempt?.body
+  if (!body) {
+    const parsed = new Date(visitedAt.value)
+    if (Number.isNaN(parsed.getTime())) {
+      error.value = new Error('Укажите корректные дату и время посещения.')
+      return
+    }
+    body = { visited_at: parsed.toISOString() }
+  }
   await run(async () => {
     const { name, key } = await operationKey(client, body)
     attempt = { client, body, name, key }

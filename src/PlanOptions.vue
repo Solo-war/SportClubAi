@@ -46,6 +46,7 @@ const selectedMinutes = ref(null)
           Выбран вариант на {{ selectedMinutes }} минут
         </template>
       </p>
+      <p class="plan-login-link"><RouterLink to="/app/login">Войти в кабинет</RouterLink></p>
     </div>
   </main>
 </template>

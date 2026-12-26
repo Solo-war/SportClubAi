@@ -732,3 +732,23 @@ def test_legacy_client_metadata_still_supported(retention_api_client):
     assert result['total'] == 1 and result['has_more'] is False
     assert result['items'][0]['client_id'] == str(cid)
     assert 'username' not in result['items'][0]
+
+
+def test_risk_update_returns_recomputed_early_signal(retention_api_client):
+    web, factory, as_actor = retention_api_client
+    cid = uuid4()
+    now = datetime.now(timezone.utc)
+    with factory.begin() as db:
+        db.add(ActivitySummary(
+            client_id=cid, last_visit_id=uuid4(), last_visited_at=now - timedelta(days=9),
+            next_check_at=now, absence_period_key=str(uuid4()),
+        ))
+    headers = as_actor(uuid4(), assigned_clients=[cid])
+    low = web.post(f'/api/v1/staff/engagement/clients/{cid}/risk', headers=headers, json={
+        'operation': 'set_prior', 'prior': 0.30, 'risk_source': 'manual',
+    })
+    assert low.status_code == 200 and low.json()['early_signal'] is False
+    high = web.post(f'/api/v1/staff/engagement/clients/{cid}/risk', headers=headers, json={
+        'operation': 'set_prior', 'prior': 0.65, 'risk_source': 'manual',
+    })
+    assert high.status_code == 200 and high.json()['early_signal'] is True

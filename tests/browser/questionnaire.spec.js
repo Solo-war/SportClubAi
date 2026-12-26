@@ -4,13 +4,14 @@ import { expect, test } from '@playwright/test'
 
 test('мобильный каркас кабинета сохраняет фокус и помещается на экране', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ status: 401, json: { error: { code: 'UNAUTHORIZED', message: 'Войдите в кабинет' } } }))
   await page.goto('/app/login')
 
   await expect(page.getByRole('heading', { name: 'Вход в кабинет' })).toBeVisible()
   await expect(page.locator('main.cabinet')).toBeVisible()
   await expect(page.locator('.auth-panel')).toBeVisible()
-  await expect(page.locator('.auth-panel')).toHaveCSS('background-color', 'rgb(26, 30, 25)')
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(17, 20, 16)')
+  await expect(page.locator('.auth-panel')).toHaveCSS('background-color', 'rgb(23, 28, 26)')
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(15, 18, 17)')
 
   await page.keyboard.press('Tab')
   await expect(page.getByLabel('Логин')).toBeFocused()
@@ -54,7 +55,7 @@ test('сохраняет анкету с целью кардио и открыв
   await page.getByLabel('Максимум минут на занятие').fill('35')
   await page.getByLabel('Оборудования нет').check()
   await page.getByLabel('Известных ограничений нет').check()
-  await expect(page.getByLabel('Известных ограничений нет').locator('..')).toHaveCSS('background-color', 'rgb(43, 53, 45)')
+  await expect(page.getByLabel('Известных ограничений нет').locator('..')).toHaveCSS('background-color', 'rgb(38, 51, 26)')
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.locator('body').evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(390)
   await expect(page.getByRole('button', { name: 'Завершить анкету' })).toBeVisible()
@@ -95,7 +96,7 @@ test('сохраняет анкету с целью кардио и открыв
   }, { times: 1 })
   await page.getByRole('button', { name: 'Завершить анкету' }).click()
   await expect(page.getByRole('alert')).toHaveText('Справочник временно недоступен')
-  await expect(page.getByRole('alert')).toHaveCSS('background-color', 'rgb(59, 35, 34)')
+  await expect(page.getByRole('alert')).toHaveCSS('background-color', 'rgb(53, 25, 25)')
   await expect(page.getByLabel('Максимум минут на занятие')).toHaveValue('35')
 
   const path = '/api/v1/clients/me/questionnaire'

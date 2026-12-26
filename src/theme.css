@@ -220,9 +220,16 @@ body {
 }
 
 /* Cards & Panels (upgrades existing .form-panel seamlessly) */
+.lab-shell {
+  min-height: 100vh;
+  background: var(--page-bg);
+}
+
 .form-panel,
 .lab-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 1rem;
   padding: clamp(1rem, 2.5vw, 1.5rem);
   border: 1px solid var(--border);
@@ -324,13 +331,16 @@ body {
 .lab-table-wrap,
 .table-wrap {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
 }
 
-.cabinet table {
+.cabinet table,
+.lab-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.875rem;
@@ -410,6 +420,8 @@ body {
 .cabinet select,
 .cabinet textarea {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   background: var(--surface-elevated);
   color: var(--text-primary);
 }
@@ -424,7 +436,8 @@ body {
   accent-color: var(--accent);
 }
 
-.cabinet button {
+.cabinet button,
+.lab-btn-secondary {
   max-width: 100%;
   background: var(--surface-elevated);
   color: var(--text-primary);

@@ -1,23 +1,50 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, clearSessionState } from './api/client.js'
 
 const route = useRoute()
 const loggingOut = ref(false)
 const logoutError = ref('')
-
-const role = computed(() => {
-  // Touch route.path so role updates immediately after login/logout navigation.
-  void route.path
-  return sessionStorage.getItem('sportclubai.role') || ''
-})
+const hydratedRole = ref('')
+let hydrating = false
 
 const inAppArea = computed(() =>
   route.path !== '/app/login' && /^(\/app\/|\/staff\/|\/admin\/)/.test(route.path)
 )
 
+const role = computed(() => {
+  void route.path
+  return sessionStorage.getItem('sportclubai.role') || hydratedRole.value || ''
+})
+
 const showNav = computed(() => inAppArea.value && Boolean(role.value))
+
+watch(
+  () => route.path,
+  async () => {
+    const stored = sessionStorage.getItem('sportclubai.role')
+    if (stored) {
+      hydratedRole.value = stored
+      return
+    }
+    hydratedRole.value = ''
+    if (!inAppArea.value || hydrating) return
+    hydrating = true
+    try {
+      const session = await api('/auth/session')
+      if (session?.role) {
+        sessionStorage.setItem('sportclubai.role', session.role)
+        hydratedRole.value = session.role
+      }
+    } catch {
+      // Unauthenticated or mocked routes without /auth/session stay silent.
+    } finally {
+      hydrating = false
+    }
+  },
+  { immediate: true },
+)
 
 const roleLabels = {
   client: 'Клиент',
@@ -61,6 +88,7 @@ async function logout() {
   try {
     await api('/auth/logout', { method: 'POST' })
     clearSessionState()
+    hydratedRole.value = ''
     window.location.replace('/app/login')
   } catch (failure) {
     logoutError.value = failure.message
