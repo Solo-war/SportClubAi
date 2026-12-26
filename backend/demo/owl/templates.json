@@ -1,0 +1,30 @@
+{
+  "template_version": "educational-owl-v2",
+  "entries": [
+    {
+      "template_key": "template_short",
+      "goal_code": "lower_body_strength",
+      "template_level": "beginner",
+      "sessions_per_week": 2,
+      "session_template": {
+        "overhead_minutes": 3,
+        "slots": [
+          {
+            "slot_focus": "lower_body_strength",
+            "exercise_pool_iris": [
+              "http://www.example.org/sports-club-ai#squats",
+              "http://www.example.org/sports-club-ai#glute_bridge"
+            ],
+            "replacement_pool_iris": [],
+            "prescription": {
+              "kind": "timed",
+              "sets": 1,
+              "duration_seconds": 720,
+              "rest_seconds": 0
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

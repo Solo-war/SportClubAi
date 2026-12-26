@@ -6,7 +6,7 @@
     "identity_policy": "Resolve fixture keys to application UUIDs in the harness",
     "time": "2026-12-09T12:00:00Z",
     "profile_rule_version": "profile-mvp-1",
-    "evaluation_policy_version": "plan-mvp-1",
+    "evaluation_policy_version": "plan-mvp-3",
     "real_club_usage": false,
     "api_contract": "PLAN_MVP_API_AND_DATA.md",
     "archive_context": "owl-2.2 with consolidated first-slice draft contract"
@@ -36,7 +36,7 @@
     }
   },
   "synthetic_catalog": {
-    "catalog_version": "demo-synthetic-1",
+    "catalog_version": "demo-synthetic-5",
     "source": "Synthetic test adapter data. These IRIs are not individuals in the canonical OWL file.",
     "entries": [
       {
@@ -66,17 +66,138 @@
           "profile_scope": "none_confirmed",
           "covered_limitation_iris": []
         }
+      },
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:replacement-compact",
+        "display_name": "Учебная компактная замена",
+        "exercise_focus": "lower_body_strength",
+        "estimated_position_minutes": 19,
+        "required_equipment_ids": [],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
+      },
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:replacement-medium",
+        "display_name": "Учебная стандартная замена",
+        "exercise_focus": "lower_body_strength",
+        "estimated_position_minutes": 25,
+        "required_equipment_ids": [],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
+      },
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:replacement-extended",
+        "display_name": "Учебная расширенная замена",
+        "exercise_focus": "lower_body_strength",
+        "estimated_position_minutes": 30,
+        "required_equipment_ids": [],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
+      },
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:cardio-steady",
+        "display_name": "Учебная кардиопозиция cardio-steady",
+        "exercise_focus": "cardio_endurance",
+        "estimated_position_minutes": 20,
+        "required_equipment_ids": [],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
+      },
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:cardio-compact",
+        "display_name": "Учебная кардиопозиция cardio-compact",
+        "exercise_focus": "cardio_endurance",
+        "estimated_position_minutes": 15,
+        "required_equipment_ids": [],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
+      },
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:cardio-extended",
+        "display_name": "Учебная кардиопозиция cardio-extended",
+        "exercise_focus": "cardio_endurance",
+        "estimated_position_minutes": 29,
+        "required_equipment_ids": [],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
+      },
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-mat",
+        "display_name": "Учебная позиция с ковриком",
+        "exercise_focus": "lower_body_strength",
+        "estimated_position_minutes": 22,
+        "required_equipment_ids": [
+          "synthetic_mat"
+        ],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
+      },
+      {
+        "exercise_iri": "urn:ai-trainer:fixture:exercise:cardio-band",
+        "display_name": "Учебная кардиопозиция с лентой",
+        "exercise_focus": "cardio_endurance",
+        "estimated_position_minutes": 20,
+        "required_equipment_ids": [
+          "synthetic_band"
+        ],
+        "known_contraindication_iris": [],
+        "is_catalog_verified": true,
+        "evidence": {
+          "state": "confirmed_for_scope",
+          "profile_scope": "none_confirmed",
+          "covered_limitation_iris": []
+        }
       }
     ],
     "form_references": {
-      "equipment_ids": [],
+      "equipment_ids": [
+        "synthetic_mat",
+        "synthetic_band"
+      ],
       "limitation_iris": [
-        "http://www.example.org/sports-club-ai#KneeInjury"
+        "http://www.example.org/sports-club-ai#KneeInjury",
+        "http://www.example.org/sports-club-ai#Hypertension",
+        "http://www.example.org/sports-club-ai#BackPain"
       ]
     }
   },
   "templates": {
-    "template_version": "demo-template-1",
+    "template_version": "demo-template-4",
     "entries": [
       {
         "template_key": "template_short",
@@ -91,6 +212,10 @@
               "slot_focus": "lower_body_strength",
               "exercise_pool_iris": [
                 "urn:ai-trainer:fixture:exercise:lower-short"
+              ],
+              "replacement_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:replacement-compact",
+                "urn:ai-trainer:fixture:exercise:replacement-medium"
               ],
               "prescription": {
                 "kind": "timed",
@@ -116,10 +241,211 @@
               "exercise_pool_iris": [
                 "urn:ai-trainer:fixture:exercise:lower-long"
               ],
+              "replacement_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:replacement-extended"
+              ],
               "prescription": {
                 "kind": "timed",
                 "sets": 1,
                 "duration_seconds": 1860,
+                "rest_seconds": 0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "template_key": "template_cardio",
+        "expected_option_key": "option_cardio",
+        "goal_code": "cardio_endurance",
+        "template_level": "beginner",
+        "sessions_per_week": 2,
+        "session_template": {
+          "overhead_minutes": 3,
+          "slots": [
+            {
+              "slot_focus": "cardio_endurance",
+              "exercise_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:cardio-steady"
+              ],
+              "replacement_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:cardio-compact",
+                "urn:ai-trainer:fixture:exercise:cardio-extended"
+              ],
+              "prescription": {
+                "kind": "timed",
+                "sets": 1,
+                "duration_seconds": 1200,
+                "rest_seconds": 0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "template_key": "template_short_1",
+        "expected_option_key": "option_short_1",
+        "goal_code": "lower_body_strength",
+        "template_level": "intermediate",
+        "sessions_per_week": 1,
+        "session_template": {
+          "overhead_minutes": 3,
+          "slots": [
+            {
+              "slot_focus": "lower_body_strength",
+              "exercise_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:lower-short",
+                "urn:ai-trainer:fixture:exercise:lower-mat"
+              ],
+              "replacement_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:replacement-compact",
+                "urn:ai-trainer:fixture:exercise:replacement-medium"
+              ],
+              "prescription": {
+                "kind": "timed",
+                "sets": 1,
+                "duration_seconds": 1320,
+                "rest_seconds": 0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "template_key": "template_long_1",
+        "expected_option_key": "option_long_1",
+        "goal_code": "lower_body_strength",
+        "template_level": "intermediate",
+        "sessions_per_week": 1,
+        "session_template": {
+          "overhead_minutes": 4,
+          "slots": [
+            {
+              "slot_focus": "lower_body_strength",
+              "exercise_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:lower-long"
+              ],
+              "replacement_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:replacement-extended"
+              ],
+              "prescription": {
+                "kind": "timed",
+                "sets": 1,
+                "duration_seconds": 1860,
+                "rest_seconds": 0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "template_key": "template_cardio_1",
+        "expected_option_key": "option_cardio_1",
+        "goal_code": "cardio_endurance",
+        "template_level": "intermediate",
+        "sessions_per_week": 1,
+        "session_template": {
+          "overhead_minutes": 3,
+          "slots": [
+            {
+              "slot_focus": "cardio_endurance",
+              "exercise_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:cardio-steady",
+                "urn:ai-trainer:fixture:exercise:cardio-band"
+              ],
+              "replacement_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:cardio-compact",
+                "urn:ai-trainer:fixture:exercise:cardio-extended"
+              ],
+              "prescription": {
+                "kind": "timed",
+                "sets": 1,
+                "duration_seconds": 1200,
+                "rest_seconds": 0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "template_key": "template_short_3",
+        "expected_option_key": "option_short_3",
+        "goal_code": "lower_body_strength",
+        "template_level": "experienced",
+        "sessions_per_week": 3,
+        "session_template": {
+          "overhead_minutes": 3,
+          "slots": [
+            {
+              "slot_focus": "lower_body_strength",
+              "exercise_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:lower-short",
+                "urn:ai-trainer:fixture:exercise:lower-mat"
+              ],
+              "replacement_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:replacement-compact",
+                "urn:ai-trainer:fixture:exercise:replacement-medium"
+              ],
+              "prescription": {
+                "kind": "timed",
+                "sets": 1,
+                "duration_seconds": 1320,
+                "rest_seconds": 0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "template_key": "template_long_3",
+        "expected_option_key": "option_long_3",
+        "goal_code": "lower_body_strength",
+        "template_level": "experienced",
+        "sessions_per_week": 3,
+        "session_template": {
+          "overhead_minutes": 4,
+          "slots": [
+            {
+              "slot_focus": "lower_body_strength",
+              "exercise_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:lower-long"
+              ],
+              "replacement_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:replacement-extended"
+              ],
+              "prescription": {
+                "kind": "timed",
+                "sets": 1,
+                "duration_seconds": 1860,
+                "rest_seconds": 0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "template_key": "template_cardio_3",
+        "expected_option_key": "option_cardio_3",
+        "goal_code": "cardio_endurance",
+        "template_level": "experienced",
+        "sessions_per_week": 3,
+        "session_template": {
+          "overhead_minutes": 3,
+          "slots": [
+            {
+              "slot_focus": "cardio_endurance",
+              "exercise_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:cardio-steady",
+                "urn:ai-trainer:fixture:exercise:cardio-band"
+              ],
+              "replacement_pool_iris": [
+                "urn:ai-trainer:fixture:exercise:cardio-compact",
+                "urn:ai-trainer:fixture:exercise:cardio-extended"
+              ],
+              "prescription": {
+                "kind": "timed",
+                "sets": 1,
+                "duration_seconds": 1200,
                 "rest_seconds": 0
               }
             }
@@ -139,9 +465,14 @@
           "exercise_focus": "lower_body_strength",
           "estimated_position_minutes": 22,
           "required_equipment_ids": [],
-          "known_contraindication_iris": ["http://www.example.org/sports-club-ai#KneeInjury"],
+          "known_contraindication_iris": [
+            "http://www.example.org/sports-club-ai#KneeInjury"
+          ],
           "is_catalog_verified": true,
-          "evidence": {"state": "confirmed_for_scope", "profile_scope": "none_confirmed"}
+          "evidence": {
+            "state": "confirmed_for_scope",
+            "profile_scope": "none_confirmed"
+          }
         },
         {
           "exercise_iri": "http://www.example.org/sports-club-ai#glute_bridge",
@@ -151,7 +482,10 @@
           "required_equipment_ids": [],
           "known_contraindication_iris": [],
           "is_catalog_verified": true,
-          "evidence": {"state": "confirmed_for_scope", "profile_scope": "none_confirmed"}
+          "evidence": {
+            "state": "confirmed_for_scope",
+            "profile_scope": "none_confirmed"
+          }
         },
         {
           "exercise_iri": "http://www.example.org/sports-club-ai#knee_extension",
@@ -159,9 +493,14 @@
           "exercise_focus": "lower_body_strength",
           "estimated_position_minutes": 27,
           "required_equipment_ids": [],
-          "known_contraindication_iris": ["http://www.example.org/sports-club-ai#KneeInjury"],
+          "known_contraindication_iris": [
+            "http://www.example.org/sports-club-ai#KneeInjury"
+          ],
           "is_catalog_verified": true,
-          "evidence": {"state": "confirmed_for_scope", "profile_scope": "none_confirmed"}
+          "evidence": {
+            "state": "confirmed_for_scope",
+            "profile_scope": "none_confirmed"
+          }
         },
         {
           "exercise_iri": "http://www.example.org/sports-club-ai#swimming_easy",
@@ -171,12 +510,17 @@
           "required_equipment_ids": [],
           "known_contraindication_iris": [],
           "is_catalog_verified": true,
-          "evidence": {"state": "confirmed_for_scope", "profile_scope": "none_confirmed"}
+          "evidence": {
+            "state": "confirmed_for_scope",
+            "profile_scope": "none_confirmed"
+          }
         }
       ],
       "form_references": {
         "equipment_ids": [],
-        "limitation_iris": ["http://www.example.org/sports-club-ai#KneeInjury"]
+        "limitation_iris": [
+          "http://www.example.org/sports-club-ai#KneeInjury"
+        ]
       }
     },
     "templates": {
@@ -198,7 +542,12 @@
                   "http://www.example.org/sports-club-ai#knee_extension",
                   "http://www.example.org/sports-club-ai#swimming_easy"
                 ],
-                "prescription": {"kind": "reps", "sets": 3, "reps": 8, "rest_seconds": 60}
+                "prescription": {
+                  "kind": "reps",
+                  "sets": 3,
+                  "reps": 8,
+                  "rest_seconds": 60
+                }
               }
             ]
           }
@@ -493,8 +842,28 @@
         "http": 200,
         "supported_goal_frequency_pairs": [
           {
+            "goal_code": "cardio_endurance",
+            "sessions_per_week": 1
+          },
+          {
+            "goal_code": "cardio_endurance",
+            "sessions_per_week": 2
+          },
+          {
+            "goal_code": "cardio_endurance",
+            "sessions_per_week": 3
+          },
+          {
+            "goal_code": "lower_body_strength",
+            "sessions_per_week": 1
+          },
+          {
             "goal_code": "lower_body_strength",
             "sessions_per_week": 2
+          },
+          {
+            "goal_code": "lower_body_strength",
+            "sessions_per_week": 3
           }
         ],
         "reference_contains_limitation_iri": "http://www.example.org/sports-club-ai#KneeInjury"
@@ -509,7 +878,7 @@
         "sessions_per_week": 1
       },
       "steps": [
-        "Use the supported goal and a valid frequency that is absent from the current test templates",
+        "Use a valid goal and frequency whose templates were removed for the scenario",
         "Generate a plan via API directly"
       ],
       "expected": {
@@ -522,7 +891,8 @@
         "options_count": 0,
         "review_count": 1,
         "published_version_count": 0
-      }
+      },
+      "setup_override": "Remove templates for the requested goal and frequency from the synthetic catalog for this scenario."
     },
     {
       "id": "S20",

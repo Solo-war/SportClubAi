@@ -28,7 +28,7 @@ test('выделяет выбранный вариант, сохраняет с�
   expect(visual[1].y).toBeGreaterThan(visual[0].y)
   expect(visual[0].background).not.toBe(visual[1].background)
   expect(visual[0].border).not.toBe(visual[1].border)
-  expect(visual[0].background).toBe('rgb(34, 40, 32)')
+  expect(visual[0].background).toBe('rgb(32, 39, 36)')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
@@ -70,7 +70,7 @@ test('показывает учебные варианты с различимы
   const styles = await cards.evaluateAll((items) => items.map((item) => ({ y: item.getBoundingClientRect().y, background: getComputedStyle(item).backgroundColor })))
   expect(styles[1].y).toBeGreaterThan(styles[0].y)
   expect(styles[0].background).not.toBe(styles[1].background)
-  expect(styles[0].background).toBe('rgb(34, 40, 32)')
+  expect(styles[0].background).toBe('rgb(32, 39, 36)')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
@@ -137,4 +137,189 @@ test('поздний ответ подбора не прерывает пере�
   const navigation = page.waitForRequest((request) => request.url().includes(`${path}/`), { timeout: 500 })
   await expect(navigation).rejects.toThrow('Timeout')
   await expect(page).toHaveURL(/\/app\/profile$/)
+})
+
+test('объяснение показывает источник ранжирования и учебную версию', async ({ page }) => {
+  const response = structuredClone(results.options_ready)
+  const [first, second] = response.options
+  first.explanation = { ...first.explanation, ranking_source: 'ml', ml_model_version: 'replacement-synthetic-test', ml_data_source: 'synthetic_v1', ml_data_as_of: '2026-12-18T00:00:00Z' }
+  second.explanation = { ...second.explanation, ranking_source: 'fallback' }
+  await page.route('**/api/v1/plans/requests/*', route => route.fulfill({ json: response }))
+  await page.goto(`/app/plans/requests/${response.request_id}`)
+  await expect(page.getByText('Обученная модель ранжирования замен (ML)', { exact: false })).toBeVisible()
+  await expect(page.getByText('replacement-synthetic-test', { exact: false })).toBeVisible()
+  await expect(page.getByText('Обучение на синтетических данных', { exact: false })).toBeVisible()
+  await expect(page.getByText('Резервная сортировка по длительности и уровню', { exact: false })).toBeVisible()
+  delete first.explanation.ranking_source
+  delete first.explanation.ml_model_version
+  delete first.explanation.ml_data_source
+  delete first.explanation.ml_data_as_of
+  await page.reload()
+  await expect(page.getByText('replacement-synthetic-test', { exact: false })).toHaveCount(0)
+})
+
+test('учебный OWL явно сообщает о необходимости проверки', async ({ page }) => {
+  const response = structuredClone(results.review_required)
+  response.input_versions.dataset_origin = 'educational_fixture'
+  await page.route('**/api/v1/plans/requests/*', route => route.fulfill({ json: response }))
+  await page.goto(`/app/plans/requests/${response.request_id}`)
+  await expect(page.getByText('Учебные данные каталога: результат требует проверки специалистом.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Подтвердить план' })).toHaveCount(0)
+})
+
+test('показывает объяснение СППР (МАИ + Парето), статус Парето, исключённые варианты и смену лидера', async ({ page }) => {
+  const response = structuredClone(results.options_ready)
+  const [first, second] = response.options
+  first.explanation = {
+    ...first.explanation,
+    ranking_source: 'dss',
+    decision: {
+      policy_version: 'training-dss-ahp-v1',
+      criteria: { duration_distance: 0, level_distance: 0 },
+      weights: { duration_distance: 0.6667, level_distance: 0.3333 },
+      contributions: { duration_distance: 0.6667, level_distance: 0.3333 },
+      score: 1,
+      pareto: true,
+      alternate_score: 0.8,
+      leader_changes: true,
+      pareto_excluded_count: 2,
+    },
+  }
+  second.explanation = {
+    ...second.explanation,
+    ranking_source: 'dss',
+    decision: {
+      policy_version: 'training-dss-ahp-v1',
+      criteria: { duration_distance: 0.2857, level_distance: 0.5 },
+      weights: { duration_distance: 0.6667, level_distance: 0.3333 },
+      contributions: { duration_distance: 0.4762, level_distance: 0.1667 },
+      score: 0.6429,
+      pareto: false,
+      alternate_score: 0.72,
+      leader_changes: false,
+      pareto_excluded_count: 2,
+    },
+  }
+
+  await page.route('**/api/v1/plans/requests/*', (route) => route.fulfill({ json: response }))
+  await page.goto(`/app/plans/requests/${response.request_id}`)
+
+  const firstCard = page.locator('article').filter({ has: page.getByRole('heading', { name: 'Вариант на 25 минут' }) })
+  const secondCard = page.locator('article').filter({ has: page.getByRole('heading', { name: 'Вариант на 35 минут' }) })
+
+  await expect(firstCard.getByText('СППР (МАИ + Парето)', { exact: false })).toBeVisible()
+  await expect(firstCard.getByText('Парето-оптимальный вариант')).toBeVisible()
+  await expect(firstCard.getByText('Исключено доминируемых вариантов по Парето: 2')).toBeVisible()
+  await expect(firstCard.getByText('При альтернативных весах лидер меняется.')).toBeVisible()
+
+  await firstCard.getByText('Критерии сравнения и веса').click()
+  await expect(firstCard.getByText('Политика training-dss-ahp-v1')).toBeVisible()
+  await expect(firstCard.getByText('Отклонение длительности')).toBeVisible()
+  await expect(firstCard.getByText('Расстояние уровня')).toBeVisible()
+  await expect(firstCard.getByText(/Вес 66,7\s?%/)).toBeVisible()
+  await expect(firstCard.getByText('Оценка 1 из 1', { exact: false })).toBeVisible()
+
+  await expect(secondCard.getByText('СППР (МАИ + Парето)', { exact: false })).toBeVisible()
+  await expect(secondCard.getByText('Доминируемый по Парето запасной вариант')).toBeVisible()
+  await expect(secondCard.getByText('При альтернативных весах лидер меняется.')).toHaveCount(0)
+})
+
+test('устаревший снимок плана без decision отображается без ошибок и пустых меток', async ({ page }) => {
+  const pageErrors = []
+  page.on('pageerror', (err) => pageErrors.push(err))
+
+  await page.route('**/api/v1/plans/requests/*', (route) => route.fulfill({ json: results.options_ready }))
+  await page.goto(`/app/plans/requests/${results.options_ready.request_id}`)
+  await expect(page.getByRole('heading', { name: 'Вариант на 25 минут' })).toBeVisible()
+  await expect(page.locator('.decision-explanation')).toHaveCount(0)
+
+  await page.route('**/api/v1/plans/current', (route) => route.fulfill({
+    json: {
+      current: {
+        plan_id: 'plan-legacy',
+        plan_version_id: 'version-legacy',
+        version_no: 1,
+        version_status: 'active',
+        execution_allowed: true,
+        blocked_reason: null,
+        reason_codes: [],
+        explanation: {
+          preferred_session_minutes: 25,
+          total_preference_distance: 0,
+          template_level_distance: 0,
+        },
+        sessions: [
+          {
+            weekday: 2,
+            estimated_total_minutes: 25,
+            positions: [
+              {
+                item_id: 'item-1',
+                exercise_iri: 'urn:exercise:squat',
+                display_name: 'Приседание',
+                prescription: { kind: 'reps', sets: 3, reps: 8, rest_seconds: 60 },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  }))
+  await page.goto('/app/plans/current')
+  await expect(page.getByRole('heading', { name: 'Мой план' })).toBeVisible()
+  await expect(page.locator('.decision-explanation')).toHaveCount(0)
+  expect(pageErrors).toEqual([])
+})
+
+test('текущий план показывает сохранённое объяснение СППР и подтягивает верхнюю навигацию в новой вкладке', async ({ page }) => {
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ json: { role: 'client' } }))
+  await page.route('**/api/v1/plans/current', (route) => route.fulfill({
+    json: {
+      current: {
+        plan_id: 'plan-dss',
+        plan_version_id: 'version-dss',
+        version_no: 2,
+        version_status: 'active',
+        execution_allowed: true,
+        blocked_reason: null,
+        reason_codes: [],
+        explanation: {
+          preferred_session_minutes: 25,
+          total_preference_distance: 0,
+          template_level_distance: 0,
+          ranking_source: 'dss',
+          decision: {
+            policy_version: 'training-dss-ahp-v1',
+            criteria: { duration_distance: 0, level_distance: 0 },
+            weights: { duration_distance: 0.666667, level_distance: 0.333333 },
+            contributions: { duration_distance: 0.666667, level_distance: 0.333333 },
+            score: 1.0,
+            pareto: true,
+            alternate_score: 1.0,
+            leader_changes: false,
+            pareto_excluded_count: 0,
+          },
+        },
+        sessions: [
+          {
+            weekday: 2,
+            estimated_total_minutes: 25,
+            positions: [
+              {
+                item_id: 'item-1',
+                exercise_iri: 'urn:exercise:squat',
+                display_name: 'Приседание',
+                prescription: { kind: 'reps', sets: 3, reps: 8, rest_seconds: 60 },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  }))
+  await page.goto('/app/plans/current')
+  await expect(page.locator('.lab-nav')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Выйти' })).toBeVisible()
+  await expect(page.locator('.decision-explanation')).toBeVisible()
+  await expect(page.getByText('СППР (МАИ + Парето)')).toBeVisible()
 })

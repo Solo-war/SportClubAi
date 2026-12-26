@@ -1,7 +1,9 @@
 from uuid import UUID
 
-from backend.plan_contract import CatalogEvaluation, PlanContext, TemplateCatalog
-from backend.training.calculation import calculate_plan
+import pytest
+
+from backend.plan_contract import CatalogEvaluation, PlanContext, RepeatedPrescription, TemplateCatalog
+from backend.training.calculation import calculate_plan, matching_templates
 
 
 def inputs(fixtures, **patch):
@@ -10,12 +12,17 @@ def inputs(fixtures, **patch):
         revision_id=UUID(int=3), profile_version=UUID(int=4), profile={"training_level": "beginner"},
         answers=fixtures["clients"]["demo_client"]["answers"] | patch,
     )
+    templates = TemplateCatalog.model_validate(fixtures["templates"])
+    iris = {
+        iri for template in matching_templates(context, templates)
+        for slot in template.session_template.slots for iri in slot.exercise_pool_iris
+    }
     source = fixtures["synthetic_catalog"]
     catalog = CatalogEvaluation(
         catalog_version=source["catalog_version"], source=source["source"],
-        candidates=source["entries"], unknown_iris=[],
+        candidates=[entry for entry in source["entries"] if entry["exercise_iri"] in iris], unknown_iris=[],
     )
-    return context, TemplateCatalog.model_validate(fixtures["templates"]), catalog
+    return context, templates, catalog
 
 
 def test_s01_s02_rank_by_preference(fixtures):
@@ -32,7 +39,9 @@ def test_s04_and_s19_diagnostics(fixtures):
     result = calculate_plan(*inputs(fixtures, max_session_minutes=20, preferred_session_minutes=None))
     assert result.status == "no_options"
     assert result.reason_code == "SESSION_TIME_LIMIT_EXCEEDED"
-    result = calculate_plan(*inputs(fixtures, sessions_per_week=1))
+    context, templates, catalog = inputs(fixtures, sessions_per_week=1)
+    templates.entries = [t for t in templates.entries if t.sessions_per_week != 1]
+    result = calculate_plan(context, templates, catalog)
     assert result.status == "no_options"
     assert result.reason_code == "NO_TEMPLATE_FOR_GOAL"
     assert result.diagnostics[0].exercise_iri is None
@@ -95,3 +104,72 @@ def test_unknown_mandatory_position_still_requires_time(fixtures):
     result = calculate_plan(context, templates.model_copy(update={"entries": [short]}), catalog)
     assert result.status == "no_options"
     assert result.reason_code == "SESSION_TIME_LIMIT_EXCEEDED"
+
+
+@pytest.mark.parametrize("rest_seconds", [120, 121])
+def test_timed_sets_and_rest_count_toward_the_session_limit(fixtures, rest_seconds):
+    context, templates, catalog = inputs(fixtures, max_session_minutes=25)
+    short = templates.entries[0]
+    templates.entries = [short]
+    prescription = short.session_template.slots[0].prescription
+    prescription.sets = 2
+    prescription.duration_seconds = 600
+    prescription.rest_seconds = rest_seconds
+    catalog.candidates[0].estimated_position_minutes = 2
+
+    result = calculate_plan(context, templates, catalog)
+
+    if rest_seconds == 120:
+        assert result.options[0].sessions[0].estimated_total_minutes == 25
+        assert result.options[0].sessions[0].positions[0].estimated_position_minutes == 22
+    else:
+        assert result.status == "no_options"
+        assert result.reason_code == "SESSION_TIME_LIMIT_EXCEEDED"
+
+
+def test_fractional_position_times_are_rounded_at_session_level(fixtures):
+    context, templates, catalog = inputs(fixtures, max_session_minutes=24)
+    short = templates.entries[0]
+    templates.entries = [short]
+    slot = short.session_template.slots[0]
+    slot.prescription.duration_seconds = 601
+    slot.prescription.rest_seconds = None
+    short.session_template.slots.append(slot.model_copy(deep=True))
+    short.session_template.slots[1].prescription.rest_seconds = 120
+    catalog.candidates[0].estimated_position_minutes = 2
+
+    result = calculate_plan(context, templates, catalog)
+
+    assert result.status == "options_ready"
+    assert result.options[0].sessions[0].estimated_total_minutes == 24
+    assert [position.estimated_position_minutes for position in result.options[0].sessions[0].positions] == [11, 11]
+
+
+def test_reps_rest_exceeds_session_limit(fixtures):
+    context, templates, catalog = inputs(fixtures)
+    templates.entries = templates.entries[:1]
+    templates.entries[0].session_template.slots[0].prescription = RepeatedPrescription(
+        kind="reps", sets=5, reps=10, rest_seconds=600,
+    )
+
+    result = calculate_plan(context, templates, catalog)
+
+    assert result.status == "no_options"
+    assert result.reason_code == "SESSION_TIME_LIMIT_EXCEEDED"
+
+
+@pytest.mark.parametrize("rest_seconds,expected", [(1920, "options_ready"), (1921, "no_options")])
+def test_rest_inclusive_boundary(fixtures, rest_seconds, expected):
+    context, templates, catalog = inputs(fixtures)
+    templates.entries = templates.entries[:1]
+    templates.entries[0].session_template.slots[0].prescription = RepeatedPrescription(
+        kind="reps", sets=2, reps=10, rest_seconds=rest_seconds,
+    )
+
+    result = calculate_plan(context, templates, catalog)
+
+    assert result.status == expected
+    if result.options:
+        assert result.options[0].sessions[0].estimated_total_minutes == 35
+    else:
+        assert result.reason_code == "SESSION_TIME_LIMIT_EXCEEDED"

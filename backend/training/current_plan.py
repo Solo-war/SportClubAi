@@ -3,15 +3,16 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import APIRouter
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from backend.common import ApiError
 from backend.plan_contract import (
-    CurrentPlan, CurrentPlanResult, CurrentPosition, CurrentSession, RevalidateRequest,
+    CurrentPlan, CurrentPlanResult, CurrentPosition, CurrentSession, Explanation, RevalidateRequest,
     RevalidationResult,
 )
 from backend.training.locking import lock_client
-from backend.training.models import Plan, PlanExecutionCheck, PlanItem, PlanSessionRow, PlanVersion
+from backend.training.models import Plan, PlanExecutionCheck, PlanItem, PlanOption, PlanSessionRow, PlanVersion
 from backend.training.plan_requests import Actor, DB
 from backend.training.validation import load_validation_inputs, validate_with_review
 
@@ -37,6 +38,13 @@ def snapshot(db, actor):
             prescription=item.prescription,
         ))
     check = db.get(PlanExecutionCheck, version.id)
+    option = db.get(PlanOption, version.source_option_id) if version.source_option_id else None
+    explanation = None
+    if option is not None and option.explanation:
+        try:
+            explanation = Explanation.model_validate(option.explanation)
+        except ValidationError:
+            explanation = None
     data = CurrentPlan(
         plan_id=plan.id, plan_version_id=version.id, version_no=version.version_no,
         version_status=version.status, execution_allowed=False, blocked_reason=None, reason_codes=[],
@@ -47,6 +55,7 @@ def snapshot(db, actor):
                            positions=grouped[session.id])
             for session in sessions
         ],
+        explanation=explanation,
     )
     saved = {
         "token": check.check_token if check else None,

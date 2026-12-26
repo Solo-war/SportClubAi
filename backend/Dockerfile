@@ -6,6 +6,8 @@ COPY backend/pyproject.toml /tmp/project/pyproject.toml
 RUN pip install --no-cache-dir /tmp/project
 ARG INSTALL_ONTOLOGY=false
 RUN if [ "$INSTALL_ONTOLOGY" = "true" ]; then pip install --no-cache-dir '/tmp/project[catalog]'; fi
+ARG INSTALL_ENGAGEMENT=false
+RUN if [ "$INSTALL_ENGAGEMENT" = "true" ]; then pip install --no-cache-dir '/tmp/project[engagement]'; fi
 COPY backend /app/backend
 COPY AI_Trainer_Implementation_Context_Consolidated/ontology/sports_club_ai_v2_2.owl /app/ontology/sports_club_ai_v2_2.owl
 
@@ -18,4 +20,7 @@ ENV PATH="${JAVA_HOME}/bin:${PATH}"
 RUN pip install --no-cache-dir 'pytest>=8,<10' 'httpx>=0.28,<1'
 
 # Keep the default target as the Java-free runtime image used by Compose.
+FROM app AS ml-trainer
+RUN pip install --no-cache-dir '/tmp/project[ml]'
+
 FROM app AS runtime

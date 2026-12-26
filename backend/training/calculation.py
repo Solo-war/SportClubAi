@@ -2,8 +2,9 @@ from itertools import product
 
 from backend.plan_contract import (
     Calculation, Candidate, CatalogEvaluation, Diagnostic, Explanation, PlanAnswers,
-    PlanContext, PlanOption, PlanPosition, PlanSession, PlanTemplate, Slot, TemplateCatalog,
+    PlanContext, PlanOption, PlanPosition, PlanSession, PlanTemplate, Prescription, Slot, TemplateCatalog,
 )
+from backend.training.decision import option_rank_key, rank_plan_options
 
 LEVELS = ("beginner", "intermediate", "experienced")
 REASONS = (
@@ -24,6 +25,17 @@ def matching_templates(context: PlanContext, templates: TemplateCatalog) -> list
 
 def position_diagnostic(context: PlanContext, slot: Slot, candidate: Candidate | None, iri: str):
     return candidate_diagnostic(context, slot.slot_focus, candidate, iri)
+
+
+def minimum_position_seconds(prescription: Prescription, estimated_minutes: int | None) -> int:
+    catalog_seconds = (estimated_minutes or 1) * 60
+    rest_seconds = (prescription.sets - 1) * (prescription.rest_seconds or 0)
+    work_seconds = prescription.sets * prescription.duration_seconds if prescription.kind == "timed" else 0
+    return max(catalog_seconds, work_seconds + rest_seconds)
+
+
+def estimate_position_minutes(prescription: Prescription, estimated_minutes: int | None) -> int:
+    return (minimum_position_seconds(prescription, estimated_minutes) + 59) // 60
 
 
 def candidate_diagnostic(context: PlanContext, slot_focus: str, candidate: Candidate | None, iri: str):
@@ -59,12 +71,7 @@ def candidate_diagnostic(context: PlanContext, slot_focus: str, candidate: Candi
 
 
 def rank(option: PlanOption):
-    return (
-        option.explanation.total_preference_distance or 0,
-        option.explanation.template_level_distance,
-        option.template_key,
-        tuple(position.exercise_iri for position in option.sessions[0].positions),
-    )
+    return option_rank_key(option)
 
 
 def option_for(context: PlanContext, template: PlanTemplate, positions: list[PlanPosition], total: int):
@@ -107,14 +114,13 @@ def calculate_plan(context: PlanContext, templates: TemplateCatalog, catalog: Ca
             pools.append(pool)
 
         for combination in product(*pools):
-            # A position is at least one minute, including when its exact duration is missing.
-            minimum_total = template.session_template.overhead_minutes + sum(
-                (candidate.estimated_position_minutes if candidate else None) or 1
-                for _, candidate, _ in combination
-            )
             if any(diagnostic and diagnostic.status == "excluded" for _, _, diagnostic in combination):
                 continue
-            if minimum_total > context.answers.max_session_minutes:
+            total_seconds = template.session_template.overhead_minutes * 60 + sum(
+                minimum_position_seconds(slot.prescription, candidate.estimated_position_minutes if candidate else None)
+                for slot, (_, candidate, _) in zip(slots, combination, strict=True)
+            )
+            if total_seconds > context.answers.max_session_minutes * 60:
                 diagnostic = Diagnostic(exercise_iri=None, status="excluded", code="SESSION_TIME_LIMIT_EXCEEDED")
                 diagnostics[diagnostic.model_dump_json()] = diagnostic
                 continue
@@ -123,18 +129,22 @@ def calculate_plan(context: PlanContext, templates: TemplateCatalog, catalog: Ca
                 pending_reasons.update(reasons)
                 continue
             positions = [
-                PlanPosition(exercise_iri=iri, display_name=candidate.display_name, slot_focus=slot.slot_focus,
-                             estimated_position_minutes=candidate.estimated_position_minutes,
-                             prescription=slot.prescription)
+                PlanPosition(
+                    exercise_iri=iri, display_name=candidate.display_name, slot_focus=slot.slot_focus,
+                    estimated_position_minutes=estimate_position_minutes(
+                        slot.prescription, candidate.estimated_position_minutes,
+                    ),
+                    prescription=slot.prescription,
+                )
                 for slot, (iri, candidate, _) in zip(slots, combination, strict=True)
             ]
-            options.append(option_for(context, template, positions, minimum_total))
+            options.append(option_for(context, template, positions, (total_seconds + 59) // 60))
 
     unique = {}
     for option in sorted(options, key=rank):
         fingerprint = tuple(session.model_dump_json() for session in option.sessions)
         unique.setdefault(fingerprint, option)
-    ordered = list(unique.values())[:3]
+    ordered = rank_plan_options(list(unique.values()), context)
     if not ordered and not diagnostics:
         diagnostic = Diagnostic(exercise_iri=None, status="excluded", code="NO_TEMPLATE_FOR_GOAL")
         diagnostics[diagnostic.model_dump_json()] = diagnostic

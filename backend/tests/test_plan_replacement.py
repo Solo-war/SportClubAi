@@ -12,6 +12,12 @@ from backend.tests.test_plan_requests import PATH, complete, compose, generate, 
 KNEE_INJURY = "http://www.example.org/sports-club-ai#KneeInjury"
 SHORT = "urn:ai-trainer:fixture:exercise:lower-short"
 LONG = "urn:ai-trainer:fixture:exercise:lower-long"
+REPLACEMENT_MINUTES = {
+    LONG: 31,
+    "urn:ai-trainer:fixture:exercise:replacement-compact": 19,
+    "urn:ai-trainer:fixture:exercise:replacement-medium": 25,
+    "urn:ai-trainer:fixture:exercise:replacement-extended": 30,
+}
 
 
 @pytest.fixture
@@ -27,7 +33,7 @@ def replacement(client, base, key="replace", *, item_id=None):
     )
 
 
-def test_replacement_preserves_every_other_position_and_the_selected_prescription(signed_in, base_plan):
+def test_replacement_preserves_every_other_position_and_the_selected_prescription(signed_in, base_plan, fixtures):
     response = replacement(signed_in, base_plan)
     assert response.status_code == 201, response.text
     result = response.json()
@@ -35,22 +41,27 @@ def test_replacement_preserves_every_other_position_and_the_selected_prescriptio
     assert result["base_plan_version_id"] == base_plan["plan_version_id"]
     assert result["item_id"] == base_plan["sessions"][0]["positions"][0]["item_id"]
     assert result["status"] == "options_ready"
-    assert len(result["options"]) == 1
-    option = result["options"][0]
+    assert len(result["options"]) == 3
     original, untouched = base_plan["sessions"]
-    selected, remaining = option["sessions"]
-    assert selected["estimated_total_minutes"] == 34
-    assert selected["weekday"] == 2
-    assert selected["overhead_minutes"] == 3
-    assert selected["positions"] == [{
-        "exercise_iri": LONG, "display_name": "Учебная позиция B",
-        "slot_focus": "lower_body_strength", "estimated_position_minutes": 31,
-        "prescription": original["positions"][0]["prescription"],
-    }]
-    assert remaining == {
-        "weekday": 5, "estimated_total_minutes": 25, "overhead_minutes": 3,
-        "positions": [{k: v for k, v in untouched["positions"][0].items() if k != "item_id"}],
-    }
+    display_names = {entry["exercise_iri"]: entry["display_name"] for entry in fixtures["synthetic_catalog"]["entries"]}
+    for option in result["options"]:
+        selected, remaining = option["sessions"]
+        (position,) = selected["positions"]
+        iri = position["exercise_iri"]
+        minutes = max(22, REPLACEMENT_MINUTES[iri])
+        assert selected["estimated_total_minutes"] == 3 + minutes
+        assert selected["weekday"] == 2
+        assert selected["overhead_minutes"] == 3
+        assert position == {
+            "exercise_iri": iri,
+            "display_name": display_names[iri],
+            "slot_focus": "lower_body_strength", "estimated_position_minutes": minutes,
+            "prescription": original["positions"][0]["prescription"],
+        }
+        assert remaining == {
+            "weekday": 5, "estimated_total_minutes": 25, "overhead_minutes": 3,
+            "positions": [{k: v for k, v in untouched["positions"][0].items() if k != "item_id"}],
+        }
     assert signed_in.get(f"{PATH}/{result['request_id']}").json() == result
     saved = sql(
         f"select context_snapshot from plan_requests where id='{result['request_id']}'"
@@ -101,7 +112,9 @@ def test_stale_owned_version_is_rejected(signed_in, base_plan):
 )
 def test_replacement_must_meet_slot_constraints(signed_in, base_plan, fixtures, catalog_patch, reason):
     changed = deepcopy(fixtures)
-    changed["synthetic_catalog"]["entries"][1].update(catalog_patch)
+    for entry in changed["synthetic_catalog"]["entries"]:
+        if entry["exercise_iri"] in REPLACEMENT_MINUTES:
+            entry.update(catalog_patch)
     replace_catalog(changed)
     try:
         response = replacement(signed_in, base_plan)
@@ -110,7 +123,8 @@ def test_replacement_must_meet_slot_constraints(signed_in, base_plan, fixtures, 
         assert result["status"] == "no_options"
         assert result["review"]["reason_code"] == reason
         assert result["diagnostics"] == [
-            {"exercise_iri": LONG, "status": "excluded", "code": reason, "limitation_iri": None},
+            {"exercise_iri": iri, "status": "excluded", "code": reason, "limitation_iri": None}
+            for iri in sorted(REPLACEMENT_MINUTES)
         ]
     finally:
         replace_catalog(fixtures)
@@ -119,20 +133,30 @@ def test_replacement_must_meet_slot_constraints(signed_in, base_plan, fixtures, 
 @pytest.mark.parametrize(("limit", "status"), [(34, "options_ready"), (33, "no_options")])
 def test_replacement_obeys_the_inclusive_full_session_limit(signed_in, base_plan, fixtures, limit, status):
     complete(signed_in, fixtures, max_session_minutes=limit)
-    response = replacement(signed_in, base_plan)
-    assert response.status_code == 201, response.text
-    result = response.json()
-    assert result["status"] == status
-    if limit == 33:
-        assert result["review"]["reason_code"] == "SESSION_TIME_LIMIT_EXCEEDED"
-    else:
-        assert result["options"][0]["sessions"][0]["estimated_total_minutes"] == limit
+    changed = deepcopy(fixtures)
+    for entry in changed["synthetic_catalog"]["entries"]:
+        if entry["exercise_iri"] in REPLACEMENT_MINUTES.keys() - {LONG}:
+            entry["estimated_position_minutes"] = 32
+    replace_catalog(changed)
+    try:
+        response = replacement(signed_in, base_plan)
+        assert response.status_code == 201, response.text
+        result = response.json()
+        assert result["status"] == status
+        if limit == 33:
+            assert result["review"]["reason_code"] == "SESSION_TIME_LIMIT_EXCEEDED"
+        else:
+            (option,) = result["options"]
+            assert option["sessions"][0]["estimated_total_minutes"] == limit
+    finally:
+        replace_catalog(fixtures)
 
 
 def test_replacement_checks_other_sessions_for_known_conflicts(signed_in, base_plan, fixtures):
     completed = complete(signed_in, fixtures, limitations_status="declared", limitation_iris=[KNEE_INJURY])
     changed = deepcopy(fixtures)
-    short, long = changed["synthetic_catalog"]["entries"]
+    entries = {entry["exercise_iri"]: entry for entry in changed["synthetic_catalog"]["entries"]}
+    short, long = entries[SHORT], entries[LONG]
     short["known_contraindication_iris"] = [KNEE_INJURY]
     long["evidence"] = {
         "state": "confirmed_for_scope", "context_version": completed["context_version"],
@@ -183,12 +207,15 @@ def test_replacement_uses_current_catalog_durations_in_every_session(signed_in, 
     try:
         response = replacement(signed_in, base_plan)
         assert response.status_code == 201, response.text
-        option = response.json()["options"][0]
-        swapped, preserved = option["sessions"]
-        assert swapped["estimated_total_minutes"] == 34
-        assert preserved["estimated_total_minutes"] == 29
-        assert preserved["positions"][0]["estimated_position_minutes"] == 26
-        assert preserved["positions"][0]["prescription"] == base_plan["sessions"][1]["positions"][0]["prescription"]
-        assert option["explanation"]["total_preference_distance"] == 13
+        options = response.json()["options"]
+        assert len(options) == 3
+        for option in options:
+            swapped, preserved = option["sessions"]
+            swapped_minutes = 3 + max(22, REPLACEMENT_MINUTES[swapped["positions"][0]["exercise_iri"]])
+            assert swapped["estimated_total_minutes"] == swapped_minutes
+            assert preserved["estimated_total_minutes"] == 29
+            assert preserved["positions"][0]["estimated_position_minutes"] == 26
+            assert preserved["positions"][0]["prescription"] == base_plan["sessions"][1]["positions"][0]["prescription"]
+            assert option["explanation"]["total_preference_distance"] == abs(swapped_minutes - 25) + 4
     finally:
         replace_catalog(fixtures)

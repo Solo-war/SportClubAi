@@ -1,0 +1,19 @@
+name: sportclubai-owl-demo
+services:
+  catalog:
+    environment:
+      PLAN_CATALOG_SOURCE: ""
+      OWL_EDUCATIONAL_PROFILE: "1"
+      CATALOG_SUPPLEMENT_PATH: /app/backend/demo/owl/supplement.json
+    volumes:
+      - ./backend/demo/owl:/app/backend/demo/owl:ro
+  training:
+    environment:
+      PLAN_CATALOG_SOURCE: ""
+      OWL_EDUCATIONAL_PROFILE: "1"
+      TRAINING_TEMPLATE_PATH: /app/backend/demo/owl/templates.json
+    volumes:
+      - ./backend/demo/owl:/app/backend/demo/owl:ro
+  clients:
+    environment:
+      OWL_EDUCATIONAL_PROFILE: "1"

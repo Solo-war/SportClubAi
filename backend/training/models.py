@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, UniqueConstraint, func
+from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -14,16 +14,18 @@ class PlanRequest(Base):
     __tablename__ = "plan_requests"
     __table_args__ = (
         CheckConstraint(
-            "(((mode = 'new_plan' AND base_plan_version_id IS NULL AND item_id IS NULL) OR "
+            "((((mode = 'new_plan' AND base_plan_version_id IS NULL AND item_id IS NULL) OR "
             "(mode = 'replace_item' AND base_plan_version_id IS NOT NULL AND item_id IS NOT NULL)) "
-            "AND workout_id IS NULL AND load_adjustment_snapshot IS NULL) OR "
+            "AND workout_id IS NULL AND load_adjustment_snapshot IS NULL AND soft_return_snapshot IS NULL) OR "
             "(mode = 'adjust_load' AND base_plan_version_id IS NOT NULL AND item_id IS NULL "
-            "AND workout_id IS NOT NULL AND load_adjustment_snapshot IS NOT NULL)",
+            "AND workout_id IS NOT NULL AND load_adjustment_snapshot IS NOT NULL AND soft_return_snapshot IS NULL) OR "
+            "(mode = 'soft_return' AND base_plan_version_id IS NOT NULL AND item_id IS NULL "
+            "AND workout_id IS NULL AND load_adjustment_snapshot IS NULL AND soft_return_snapshot IS NOT NULL))",
             name="ck_plan_request_mode_fields",
         ),
         CheckConstraint(
-            "(mode <> 'adjust_load' AND result_status IN ('options_ready', 'no_options', 'review_required')) OR "
-            "(mode = 'adjust_load' AND result_status IN ('options_ready', 'no_options', 'needs_info'))",
+            "(mode NOT IN ('adjust_load', 'soft_return') AND result_status IN ('options_ready', 'no_options', 'review_required')) OR "
+            "(mode IN ('adjust_load', 'soft_return') AND result_status IN ('options_ready', 'no_options', 'needs_info'))",
             name="plan_requests_result_status_check",
         ),
         ForeignKeyConstraint(["confirmed_option_id", "id"], ["plan_options.id", "plan_options.request_id"],
@@ -44,6 +46,10 @@ class PlanRequest(Base):
     item_id: Mapped[UUID | None] = mapped_column(ForeignKey("plan_items.id"))
     workout_id: Mapped[UUID | None] = mapped_column(ForeignKey("workout_sessions.id"))
     load_adjustment_snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    soft_return_snapshot: Mapped[dict | None] = mapped_column(
+        JSON().with_variant(JSONB(none_as_null=True), "postgresql"),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

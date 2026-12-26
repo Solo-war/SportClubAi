@@ -102,8 +102,9 @@ test('rejects a partially filled second exercise instead of dropping it', async 
   await expect(page.getByLabel('Повторения — Выпад')).toHaveValue('8')
 })
 
-test('default start time keeps seconds after publication', async ({ page }) => {
-  await page.clock.install({ time: new Date('2026-01-02T10:00:45.123Z') })
+for (const milliseconds of ['120', '123']) test(`default start time keeps seconds after publication (${milliseconds}ms)`, async ({ page }) => {
+  await page.clock.install({ time: new Date(`2026-01-02T10:00:45.${milliseconds}Z`) })
+  await page.clock.pauseAt(new Date(`2026-01-02T10:00:45.${milliseconds}Z`))
   const published = '2026-01-02T10:00:45.100Z'
   let body
   await page.route('**/api/v1/workouts/plan-sessions?*', route => route.fulfill({ json: { items: [{ plan_version_id: version, version_no: 2, published_at: published, plan_session_id: session, weekday: 1, positions: [{ item_id: item, exercise_iri: 'urn:exercise:squat', display_name: 'Приседание', prescription: { kind: 'reps', sets: 2, reps: 8 } }] }], has_more: false } }))
@@ -114,11 +115,13 @@ test('default start time keeps seconds after publication', async ({ page }) => {
   })
   await page.goto('/app/workouts')
   await page.getByLabel('Занятие плана').selectOption(session)
-  expect(await page.getByLabel('Начало тренировки').inputValue()).toMatch(/\.\d{3}$/)
+  const startValue = await page.getByLabel('Начало тренировки').inputValue()
+  expect(new Date(startValue).getTime()).toBeGreaterThanOrEqual(Date.parse(published))
   await page.getByLabel('Подходы — Приседание').fill('2')
   await page.getByLabel('Повторения — Приседание').fill('16')
   await page.getByRole('button', { name: 'Сохранить тренировку' }).click()
   await expect.poll(() => body?.started_at).toBeTruthy()
   expect(Date.parse(body.started_at)).toBeGreaterThanOrEqual(Date.parse(published))
   expect(new Date(body.started_at).getUTCSeconds()).toBe(45)
+  expect(new Date(body.started_at).getUTCMilliseconds()).toBe(Number(milliseconds))
 })

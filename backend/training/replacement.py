@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -8,7 +9,9 @@ from backend.plan_contract import (
     Calculation, CatalogEvaluation, Diagnostic, Explanation, PlanContext, PlanOption, PlanPosition,
     PlanSession, PlanTemplate, Slot, TemplateCatalog,
 )
-from backend.training.calculation import LEVELS, REASON_RANK, matching_templates, position_diagnostic, rank
+from backend.training.calculation import LEVELS, REASON_RANK, estimate_position_minutes, matching_templates, position_diagnostic
+from backend.training.decision import attach_replacement_decision_notes
+from backend.training.ml_replacement import load_replacement_model, rank_replacements
 from backend.training.models import Plan, PlanItem, PlanSessionRow, PlanVersion
 from backend.training.validation import validate_saved_plan
 
@@ -56,7 +59,7 @@ def replacement_pool(
     for template in ordered:
         for slot in template.session_template.slots:
             if slot.slot_focus == position.slot_focus:
-                for iri in slot.exercise_pool_iris:
+                for iri in (*slot.exercise_pool_iris, *slot.replacement_pool_iris):
                     if iri != position.exercise_iri:
                         by_iri.setdefault(iri, template)
     return by_iri
@@ -70,7 +73,7 @@ def diagnostic_order(code: str):
     return REASON_RANK.get(code, len(REASON_RANK)), code
 
 
-def calculate_replacement(
+def replacement_options(
     context: PlanContext, base_sessions: list[PlanSession], session_index: int, position_index: int,
     catalog: CatalogEvaluation, *, candidate_templates: dict[str, PlanTemplate] | None = None,
 ) -> Calculation:
@@ -131,7 +134,9 @@ def calculate_replacement(
                 "estimated_total_minutes": minutes,
                 "positions": [
                     position.model_copy(update={
-                        "estimated_position_minutes": candidates[position.exercise_iri].estimated_position_minutes,
+                        "estimated_position_minutes": estimate_position_minutes(
+                            position.prescription, candidates[position.exercise_iri].estimated_position_minutes,
+                        ),
                     })
                     for position in session.positions
                 ],
@@ -143,6 +148,7 @@ def calculate_replacement(
         level = template.template_level if template else context.profile.training_level
         options.append(PlanOption(
             template_key=template.template_key if template else "replacement", template_level=level, sessions=sessions,
+            replacement_candidate_minutes=candidate.estimated_position_minutes,
             explanation=Explanation(
                 preferred_session_minutes=preferred,
                 total_preference_distance=None if preferred is None else sum(
@@ -156,12 +162,31 @@ def calculate_replacement(
         no_template = Diagnostic(exercise_iri=None, status="excluded", code="NO_TEMPLATE_FOR_GOAL")
         diagnostics[no_template.model_dump_json()] = no_template
         exclusion_reasons.add(no_template.code)
-    ordered = sorted(options, key=rank)[:3]
     return Calculation(
-        status="options_ready" if ordered else "review_required" if pending_reasons else "no_options",
-        options=ordered,
+        status="options_ready" if options else "review_required" if pending_reasons else "no_options",
+        options=options,
         diagnostics=sorted(
             diagnostics.values(), key=lambda d: (diagnostic_order(d.code), d.exercise_iri or "", d.limitation_iri or ""),
         ),
-        reason_code=None if ordered else min(pending_reasons or exclusion_reasons, key=diagnostic_order),
+        reason_code=None if options else min(pending_reasons or exclusion_reasons, key=diagnostic_order),
     )
+
+
+def calculate_replacement(
+    context: PlanContext, base_sessions: list[PlanSession], session_index: int, position_index: int,
+    catalog: CatalogEvaluation, *, candidate_templates: dict[str, PlanTemplate] | None = None,
+) -> Calculation:
+    result = replacement_options(context, base_sessions, session_index, position_index, catalog,
+                                 candidate_templates=candidate_templates)
+    model = load_replacement_model() if result.options else None
+    ordered, ranking_source = rank_replacements(result.options, context, model)
+    annotated = attach_replacement_decision_notes(ordered, context)
+    result.options = annotated[:3]
+    for option in result.options:
+        option.explanation.ranking_source = ranking_source
+        if ranking_source == "ml":
+            option.explanation.ml_model_version = model["model_version"]
+            option.explanation.ml_data_source = model["data_source"]
+            if model.get("data_as_of") is not None:
+                option.explanation.ml_data_as_of = datetime.fromisoformat(model["data_as_of"])
+    return result

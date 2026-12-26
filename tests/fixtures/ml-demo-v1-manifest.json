@@ -1,0 +1,99 @@
+{
+  "data_source": "synthetic_v1",
+  "seed": 20261215,
+  "as_of": "2026-12-18T00:00:00Z",
+  "clients": [
+    {
+      "client_id": "89593bb9-1b8e-5fba-9302-62c379028ee9",
+      "answers": {
+        "goal_code": "lower_body_strength",
+        "sessions_per_week": 2,
+        "available_weekdays": [
+          3,
+          5
+        ],
+        "max_session_minutes": 45,
+        "preferred_session_minutes": 25,
+        "available_equipment_ids": [],
+        "limitations_status": "none_confirmed",
+        "limitation_iris": [],
+        "experience_level": "experienced"
+      },
+      "plan": {
+        "template_key": "template_long",
+        "template_level": "beginner",
+        "sessions": [
+          {
+            "weekday": 3,
+            "estimated_total_minutes": 35,
+            "overhead_minutes": 4,
+            "positions": [
+              {
+                "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-long",
+                "display_name": "Учебная позиция B",
+                "slot_focus": "lower_body_strength",
+                "estimated_position_minutes": 31,
+                "prescription": {
+                  "kind": "timed",
+                  "sets": 1,
+                  "duration_seconds": 1860,
+                  "rest_seconds": 0
+                }
+              }
+            ]
+          },
+          {
+            "weekday": 5,
+            "estimated_total_minutes": 35,
+            "overhead_minutes": 4,
+            "positions": [
+              {
+                "exercise_iri": "urn:ai-trainer:fixture:exercise:lower-long",
+                "display_name": "Учебная позиция B",
+                "slot_focus": "lower_body_strength",
+                "estimated_position_minutes": 31,
+                "prescription": {
+                  "kind": "timed",
+                  "sets": 1,
+                  "duration_seconds": 1860,
+                  "rest_seconds": 0
+                }
+              }
+            ]
+          }
+        ],
+        "explanation": {
+          "preferred_session_minutes": 25,
+          "total_preference_distance": 20,
+          "template_level_distance": 2
+        }
+      },
+      "visits": [
+        {
+          "id": "f8b4a7b9-bfc1-553a-bf7d-79f1b249b646",
+          "visited_at": "2026-06-24T05:00:00Z"
+        },
+        {
+          "id": "e9c719da-f144-5cf8-8dfc-100082683869",
+          "visited_at": "2026-09-30T08:00:00Z"
+        },
+        {
+          "id": "6282e584-4b51-5f54-a7d5-23d09f795f34",
+          "visited_at": "2026-10-02T02:00:00Z"
+        }
+      ],
+      "workouts": [
+        {
+          "id": "05b5928a-b199-52cb-860a-7d9e4cd04c82",
+          "started_at": "2026-06-24T05:10:00Z",
+          "weekday": 3,
+          "rpe": 6,
+          "high_fatigue": false
+        }
+      ]
+    }
+  ],
+  "coach_id": null,
+  "events": null,
+  "ingested": false
+}

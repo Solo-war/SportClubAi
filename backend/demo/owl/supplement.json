@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "revision": "educational-fixture-v2-unreviewed",
+  "origin": "educational_fixture",
+  "equipment_references": [],
+  "records": [
+    {
+      "exercise_iri": "http://www.example.org/sports-club-ai#squats",
+      "record_version": "educational-1",
+      "review_type": "educational_only",
+      "note": "OWL: пример явного конфликта с KneeInjury. Допуск и оснащение не подтверждены."
+    },
+    {
+      "exercise_iri": "http://www.example.org/sports-club-ai#glute_bridge",
+      "record_version": "educational-1",
+      "review_type": "educational_only",
+      "note": "Пример упражнения с отсутствующими сведениями о допуске и оснащении."
+    }
+  ]
+}

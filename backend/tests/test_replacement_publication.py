@@ -70,6 +70,98 @@ def test_replacement_advances_existing_plan_and_replays(signed_in, fixtures):
     assert changed.json()["error"]["code"] == "IDEMPOTENCY_KEY_REUSED"
 
 
+def test_legacy_replacement_snapshot_replays_but_confirmation_requires_recalculation(signed_in, fixtures):
+    import json
+    from copy import deepcopy
+
+    from backend.tests.publication_helpers import replace_catalog
+    from backend.tests.test_plan_requests import PATH, compose, generate
+
+    baseline = prepared(signed_in, fixtures)
+    legacy = deepcopy(fixtures)
+    catalog = legacy["synthetic_catalog"]
+    catalog["catalog_version"] = "demo-synthetic-1"
+    catalog["entries"] = [
+        entry for entry in catalog["entries"] if entry["exercise_iri"] in {
+            "urn:ai-trainer:fixture:exercise:lower-short", "urn:ai-trainer:fixture:exercise:lower-long",
+        }
+    ]
+    templates = legacy["templates"]
+    templates["template_version"] = "demo-template-1"
+    templates["entries"] = [
+        entry for entry in templates["entries"] if entry["template_key"] in {"template_short", "template_long"}
+    ]
+    for template in templates["entries"]:
+        for slot in template["session_template"]["slots"]:
+            slot.pop("replacement_pool_iris", None)
+
+    script = """
+import json
+import sys
+from unittest.mock import patch
+from uuid import UUID
+
+from starlette.testclient import TestClient
+
+from backend.training.clients import check_session
+from backend.training.db import Session
+from backend.training.main import app
+from backend.training.models import PlanRequest
+
+with Session() as db:
+    actor = db.get(PlanRequest, UUID(sys.argv[1])).client_id
+app.dependency_overrides[check_session] = lambda: actor
+
+def post(client, route, key, payload):
+    response = client.post(route, json=payload, headers={"Idempotency-Key": key})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+with patch("backend.catalog.main.demo_data", return_value=json.loads(sys.argv[2])), TestClient(app) as client:
+    requests = "/api/v1/plans/requests"
+    initial = post(client, requests, "legacy-primary", {"mode": "new_plan"})
+    published = post(client, f"{requests}/{initial['request_id']}/confirm", "legacy-publish", {
+        "option_id": initial["options"][0]["option_id"],
+    })
+    current = client.get("/api/v1/plans/current").json()["current"]
+    payload = {
+        "mode": "replace_item", "base_plan_version_id": current["plan_version_id"],
+        "item_id": current["sessions"][0]["positions"][0]["item_id"],
+    }
+    draft = post(client, requests, "legacy-replacement", payload)
+    print(json.dumps([published, payload, draft]))
+"""
+    try:
+        replace_catalog(legacy)
+        published, payload, draft = json.loads(compose(
+            "exec", "-T", "training", "python", "-c", script, baseline["request_id"], json.dumps(legacy),
+        ).stdout)
+    finally:
+        replace_catalog(fixtures)
+
+    assert draft["input_versions"]["catalog_version"] == "demo-synthetic-1"
+    assert draft["input_versions"]["template_version"] == "demo-template-1"
+    assert len(draft["options"]) == 1
+    replay = generate(signed_in, "legacy-replacement", **payload)
+    assert replay.status_code == 200 and replay.json() == draft
+    assert signed_in.get(f"{PATH}/{draft['request_id']}").json() == draft
+
+    rejected = accept_replacement(signed_in, published, draft, "confirm-legacy")
+    assert rejected.status_code == 409, rejected.text
+    assert rejected.json()["error"]["code"] == "STALE_OPTIONS"
+    current = signed_in.get("/api/v1/plans/current").json()["current"]
+    assert current["plan_version_id"] == published["plan_version_id"]
+
+    fresh = generate(signed_in, "recalculate-legacy", **payload)
+    assert fresh.status_code == 201, fresh.text
+    replacement = fresh.json()
+    assert replacement["input_versions"]["catalog_version"] == fixtures["synthetic_catalog"]["catalog_version"]
+    assert replacement["input_versions"]["template_version"] == fixtures["templates"]["template_version"]
+    assert len(replacement["options"]) == 3
+    accepted = accept_replacement(signed_in, published, replacement, "confirm-recalculated")
+    assert accepted.status_code == 201, accepted.text
+
+
 def test_concurrent_replacement_choices_publish_once(signed_in, fixtures):
     published, (request,), _ = published_and_replacement(signed_in, fixtures)
     with ThreadPoolExecutor(max_workers=2) as pool:

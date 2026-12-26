@@ -9,7 +9,10 @@ export async function api(path, { method = 'GET', body, headers } = {}) {
   })
   const data = await response.json().catch(() => null)
   if (!response.ok || data === null) {
-    throw Object.assign(new Error(data?.error?.message ?? 'Сервис временно недоступен'), {
+    const fallback = response.status === 429
+      ? 'Слишком много попыток входа. Повторите позже.'
+      : 'Сервис временно недоступен'
+    throw Object.assign(new Error(data?.error?.message ?? fallback), {
       status: response.status,
       code: data?.error?.code,
       fields: data?.error?.field_errors ?? [],
@@ -19,3 +22,9 @@ export async function api(path, { method = 'GET', body, headers } = {}) {
 }
 
 export const questionnairePath = '/clients/me/questionnaire'
+
+export function clearSessionState() {
+  for (const key of Object.keys(sessionStorage)) {
+    if (key.startsWith('sportclubai.')) sessionStorage.removeItem(key)
+  }
+}

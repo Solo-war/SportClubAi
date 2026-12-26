@@ -4,13 +4,14 @@ import { expect, test } from '@playwright/test'
 
 test('мобильный каркас кабинета сохраняет фокус и помещается на экране', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ status: 401, json: { error: { code: 'UNAUTHORIZED', message: 'Войдите в кабинет' } } }))
   await page.goto('/app/login')
 
   await expect(page.getByRole('heading', { name: 'Вход в кабинет' })).toBeVisible()
   await expect(page.locator('main.cabinet')).toBeVisible()
   await expect(page.locator('.auth-panel')).toBeVisible()
-  await expect(page.locator('.auth-panel')).toHaveCSS('background-color', 'rgb(26, 30, 25)')
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(17, 20, 16)')
+  await expect(page.locator('.auth-panel')).toHaveCSS('background-color', 'rgb(23, 28, 26)')
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(15, 18, 17)')
 
   await page.keyboard.press('Tab')
   await expect(page.getByLabel('Логин')).toBeFocused()
@@ -22,7 +23,7 @@ test('мобильный каркас кабинета сохраняет фок
   expect(await page.locator('body').evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
-test('сохраняет анкету и открывает профиль', async ({ page }) => {
+test('сохраняет анкету с целью кардио и открывает профиль', async ({ page }) => {
   const username = `browser-${randomUUID()}`
   execFileSync('docker', [
     'compose', '-p', process.env.TEST_COMPOSE_PROJECT ?? 'sportclubai-questionnaire-test',
@@ -39,15 +40,22 @@ test('сохраняет анкету и открывает профиль', asy
   await page.getByRole('button', { name: 'Войти' }).click()
   await expect(page.getByRole('heading', { name: 'Анкета' })).toBeVisible()
   await expect(page.locator('.questionnaire-section')).toHaveCount(3)
-  await page.getByLabel('Цель').selectOption('lower_body_strength')
+  const goal = page.getByLabel('Цель')
+  await expect(goal.getByRole('option', { name: 'Сила нижней части тела' })).toHaveCount(1)
+  await expect(goal.getByRole('option', { name: 'Кардиовыносливость' })).toHaveCount(1)
+  await goal.selectOption('cardio_endurance')
   await page.getByLabel('Тренировочный опыт').selectOption('beginner')
-  await page.getByLabel('Занятий в неделю').selectOption('2')
+  const frequency = page.getByLabel('Занятий в неделю')
+  for (const value of ['1', '2', '3']) {
+    await expect(frequency.locator(`option[value="${value}"]`)).toHaveCount(1)
+  }
+  await frequency.selectOption('2')
   await page.getByLabel('Вт', { exact: true }).check()
   await page.getByLabel('Пт', { exact: true }).check()
   await page.getByLabel('Максимум минут на занятие').fill('35')
   await page.getByLabel('Оборудования нет').check()
   await page.getByLabel('Известных ограничений нет').check()
-  await expect(page.getByLabel('Известных ограничений нет').locator('..')).toHaveCSS('background-color', 'rgb(43, 53, 45)')
+  await expect(page.getByLabel('Известных ограничений нет').locator('..')).toHaveCSS('background-color', 'rgb(38, 51, 26)')
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.locator('body').evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(390)
   await expect(page.getByRole('button', { name: 'Завершить анкету' })).toBeVisible()
@@ -66,6 +74,7 @@ test('сохраняет анкету и открывает профиль', asy
   await expect(page.getByLabel('Максимум минут на занятие')).toHaveValue('35')
   await page.getByRole('button', { name: 'Завершить анкету' }).click()
   await expect(page.getByRole('heading', { name: 'Тренировочный профиль' })).toBeVisible()
+  await expect(page.getByText('Кардиовыносливость', { exact: true })).toBeVisible()
   await expect(page.getByText('Начальный', { exact: true })).toBeVisible()
   await expect(page.getByText('Оборудование: нет')).toBeVisible()
   await expect(page.getByText('Ограничения: не заявлены')).toBeVisible()
@@ -87,7 +96,7 @@ test('сохраняет анкету и открывает профиль', asy
   }, { times: 1 })
   await page.getByRole('button', { name: 'Завершить анкету' }).click()
   await expect(page.getByRole('alert')).toHaveText('Справочник временно недоступен')
-  await expect(page.getByRole('alert')).toHaveCSS('background-color', 'rgb(59, 35, 34)')
+  await expect(page.getByRole('alert')).toHaveCSS('background-color', 'rgb(53, 25, 25)')
   await expect(page.getByLabel('Максимум минут на занятие')).toHaveValue('35')
 
   const path = '/api/v1/clients/me/questionnaire'

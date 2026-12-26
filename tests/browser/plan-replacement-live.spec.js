@@ -1,9 +1,10 @@
+import { ownedLiveProject } from './live-project.js'
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 
 const project = process.env.TEST_COMPOSE_PROJECT
-const liveProject = project === 'sportclubai-replacement-live'
+const liveProject = project === 'sportclubai-replacement-live' || ownedLiveProject()
 const plans = '/api/v1/plans'
 const questionnaire = '/api/v1/clients/me/questionnaire'
 const staffReviews = '/api/v1/staff/training/reviews'
@@ -28,6 +29,14 @@ path.write_text(json.dumps({**data, **data["replacement_demo"]}))
   compose('restart', 'training')
   compose('up', '-d', '--wait', 'training', 'gateway')
 }
+
+// This scenario writes fixture files inside the running services. Restore their
+// original image afterwards so the next live suite uses the standard catalog.
+test.afterEach(() => {
+  if (!liveProject) return
+  compose('up', '-d', '--no-deps', '--force-recreate', '--wait', 'catalog', 'training')
+  compose('restart', 'gateway')
+})
 
 function seedActors() {
   const suffix = randomUUID()
