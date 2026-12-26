@@ -88,9 +88,11 @@ def login(data: Login, response: Response, db: Annotated[Session, Depends(databa
             or client is None or client.disabled_at is not None):
         raise ApiError(401, "UNAUTHENTICATED", "Неверный логин или пароль")
     token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
     ttl = timedelta(hours=8)
+    db.execute(delete(LoginSession).where(LoginSession.client_id == client.id, LoginSession.expires_at <= now))
     db.add(LoginSession(token_hash=token_hash(token), client_id=client.id,
-                        expires_at=datetime.now(timezone.utc) + ttl))
+                        expires_at=now + ttl))
     db.commit()
     response.set_cookie(COOKIE, token, httponly=True, samesite="lax",
                         secure=os.environ.get("COOKIE_SECURE", "true") == "true",

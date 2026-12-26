@@ -289,8 +289,33 @@ def deliver_message_now(
     send_email: Callable[[str, str, str], None] | None = None,
     now: datetime | None = None,
 ) -> str:
-    """Lock queued message, re-verify visit/campaign/channel state, and execute delivery."""
+    """Verify scope before locking, then lock queued message and execute delivery."""
     now_utc = utc_now(now)
+    preview_message = db.scalar(select(Message).where(Message.id == message_id)
+                                .execution_options(populate_existing=True))
+    if preview_message is None:
+        return "missing"
+    if preview_message.status != "queued":
+        return preview_message.status
+
+    members: set[UUID] | None = None
+    checked_campaign_key: tuple[UUID, UUID | None, str] | None = None
+    if preview_message.campaign_id is not None:
+        preview_campaign = db.scalar(
+            select(Campaign)
+            .where(Campaign.id == preview_message.campaign_id)
+            .execution_options(populate_existing=True)
+        )
+        if preview_campaign is not None and preview_campaign.status == "active":
+            checked_campaign_key = (preview_campaign.id, preview_campaign.owner_id, preview_campaign.scope)
+            db.rollback()
+            try:
+                members = campaign_membership([preview_campaign])[preview_campaign.id]
+            except ApiError as error:
+                if error.status != 503:
+                    raise
+                return "queued"
+
     message = db.scalar(select(Message).where(Message.id == message_id).with_for_update()
                         .execution_options(populate_existing=True))
     if message is None:
@@ -309,18 +334,17 @@ def deliver_message_now(
             return _cancel_message(db, message, "CAMPAIGN_PAUSED")
 
     if campaign is not None:
-        try:
-            members = campaign_membership([campaign])[campaign.id]
-        except ApiError as error:
-            if error.status != 503:
-                raise
-            db.rollback()
-            return "queued"
+        current_key = (campaign.id, campaign.owner_id, campaign.scope)
+        if members is None or checked_campaign_key != current_key:
+            try:
+                members = campaign_membership([campaign])[campaign.id]
+            except ApiError as error:
+                if error.status != 503:
+                    raise
+                db.rollback()
+                return "queued"
         if message.client_id not in members:
             return _cancel_message(db, message, "SCOPE_REVOKED")
-        db.refresh(campaign)
-        if campaign.status != "active":
-            return _cancel_message(db, message, "CAMPAIGN_PAUSED")
         if message.channel not in campaign.channels:
             return _cancel_message(db, message, "CHANNEL_DISABLED")
 

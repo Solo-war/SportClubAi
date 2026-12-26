@@ -102,7 +102,7 @@ class Campaign(Base):
     owner_id: Mapped[UUID | None] = mapped_column(nullable=True)
     scope: Mapped[str] = mapped_column(String(16), default="legacy", server_default="legacy")
     pause_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    status: Mapped[str] = mapped_column(String(20), default="active", server_default="active")
+    status: Mapped[str] = mapped_column(String(20), default="paused", server_default="paused")
     absence_days_threshold: Mapped[int] = mapped_column(Integer, default=14, server_default="14")
     channels: Mapped[list[str]] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     subject_template: Mapped[str] = mapped_column(String(200))

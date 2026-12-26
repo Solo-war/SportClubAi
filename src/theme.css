@@ -186,16 +186,6 @@ body {
   padding: clamp(1.25rem, 3.5vw, 2.25rem) 0 clamp(2rem, 5vw, 3.5rem);
 }
 
-.lab-container {
-  width: min(100% - 2rem, 72rem);
-  margin: 0 auto;
-  padding: clamp(1.25rem, 3.5vw, 2.25rem) 0;
-}
-
-.lab-container--narrow {
-  width: min(100% - 2rem, 52rem);
-}
-
 .cabinet a {
   color: var(--accent);
   text-underline-offset: 0.2em;
@@ -220,11 +210,6 @@ body {
 }
 
 /* Cards & Panels (upgrades existing .form-panel seamlessly) */
-.lab-shell {
-  min-height: 100vh;
-  background: var(--page-bg);
-}
-
 .form-panel,
 .lab-card {
   display: grid;
@@ -270,13 +255,6 @@ body {
   font-weight: 700;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
-}
-
-.lab-split {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 1rem;
-  align-items: start;
 }
 
 /* Badges & Progress Bars */
@@ -436,8 +414,7 @@ body {
   accent-color: var(--accent);
 }
 
-.cabinet button,
-.lab-btn-secondary {
+.cabinet button {
   max-width: 100%;
   background: var(--surface-elevated);
   color: var(--text-primary);
@@ -500,12 +477,6 @@ body {
 }
 
 /* Responsive Breakpoints */
-@media (max-width: 900px) {
-  .lab-split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 @media (max-width: 640px) {
   .lab-nav-inner {
     flex-wrap: wrap;

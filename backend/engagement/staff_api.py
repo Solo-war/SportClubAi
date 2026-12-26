@@ -337,14 +337,20 @@ def create_campaign(payload: CampaignCreate, db: DB, manager: Manager) -> Campai
 
 @router.patch("/campaigns/{campaign_id}")
 def update_campaign(campaign_id: UUID, payload: CampaignUpdate, db: DB, manager: Manager) -> CampaignItem:
+    preview = _require_campaign(db, campaign_id, manager, lock=False)
+    if preview.scope == "legacy":
+        if manager.role != "admin" or payload.owner_id is None or payload.scope is None:
+            raise ApiError(403, "FORBIDDEN", "Назначьте владельца и область кампании")
+        key = (payload.owner_id, payload.scope)
+        db.rollback()
+        if fetch_campaign_scopes([key])[key] is None:
+            raise ApiError(403, "FORBIDDEN", "Недопустимый владелец кампании")
+
     campaign = _require_campaign(db, campaign_id, manager, lock=True)
     adopting = campaign.scope == "legacy"
     if adopting:
         if manager.role != "admin" or payload.owner_id is None or payload.scope is None:
             raise ApiError(403, "FORBIDDEN", "Назначьте владельца и область кампании")
-        key = (payload.owner_id, payload.scope)
-        if fetch_campaign_scopes([key])[key] is None:
-            raise ApiError(403, "FORBIDDEN", "Недопустимый владелец кампании")
         campaign.pause_reason = None
         db.execute(update(Message).where(Message.campaign_id == campaign.id, Message.status == "queued")
                    .values(status="cancelled", cancel_reason="SCOPE_REVOKED"))
