@@ -119,8 +119,7 @@ body {
   background: var(--surface-elevated);
 }
 
-.lab-nav-link.router-link-active,
-.lab-nav-link--active {
+.lab-nav-link.router-link-active {
   color: var(--accent);
   background: var(--accent-soft);
   border-color: rgba(183, 235, 91, 0.38);
