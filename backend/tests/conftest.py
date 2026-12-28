@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import sys
 from uuid import uuid4
 from pathlib import Path
 
@@ -11,7 +12,7 @@ import pytest
 @pytest.fixture(scope="session", autouse=True)
 def verify_audit_project():
     if os.environ.get("TEST_COMPOSE_PROJECT", "").startswith("sportclubai-audit-test-"):
-        subprocess.run(["python3", "scripts/isolated_stack.py", "--verify"], check=True)
+        subprocess.run([sys.executable, "scripts/isolated_stack.py", "--verify"], check=True)
 
 
 @pytest.fixture

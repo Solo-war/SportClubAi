@@ -136,7 +136,7 @@ test('сквозной браузерный сценарий: кампания, 
     await staffPage.getByRole('button', { name: 'Войти' }).click()
     await expect(staffPage).toHaveURL(/\/staff\/training\/reviews$/)
 
-    await staffPage.getByRole('link', { name: 'Кампании' }).click()
+    await staffPage.getByRole('navigation', { name: 'Разделы сотрудника' }).getByRole('link', { name: 'Кампании' }).click()
     await expect(staffPage).toHaveURL(/\/staff\/engagement\/campaigns$/)
 
     await staffPage.getByLabel('Название кампании').fill(campaignName)
@@ -172,7 +172,7 @@ test('сквозной браузерный сценарий: кампания, 
     await expect(staffPage.getByText('Посещение подтверждено')).toBeVisible()
 
     // Wait for outbox relay delivery by checking audience preview on /staff/engagement/campaigns
-    await staffPage.getByRole('link', { name: 'Кампании' }).click()
+    await staffPage.getByRole('navigation', { name: 'Разделы сотрудника' }).getByRole('link', { name: 'Кампании' }).click()
     await expect(staffPage).toHaveURL(/\/staff\/engagement\/campaigns$/)
     const activeCard = staffPage.locator('article').filter({ hasText: campaignName })
     await expect(async () => {
@@ -191,7 +191,7 @@ test('сквозной браузерный сценарий: кампания, 
     await clientPage.getByRole('button', { name: 'Войти' }).click()
     await expect(clientPage).toHaveURL(/\/app\/plans\/current$/)
 
-    await clientPage.getByRole('link', { name: 'Сообщения' }).click()
+    await clientPage.getByRole('navigation', { name: 'Основная навигация' }).getByRole('link', { name: 'Сообщения' }).click()
     await expect(clientPage).toHaveURL(/\/app\/messages$/)
     await expect(clientPage.getByText('У вас пока нет сообщений')).toBeVisible()
 

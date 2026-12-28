@@ -34,7 +34,7 @@ services:
     volumes:
       - clients_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "clients", "-d", "clients_db"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "clients", "-d", "clients_db"]
       interval: 2s
       timeout: 3s
       retries: 15
@@ -78,6 +78,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      training-db-init:
+        condition: service_completed_successfully
   redis:
     image: redis:7-alpine
     healthcheck:

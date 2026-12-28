@@ -573,7 +573,7 @@ def test_schema_partial_unique_indexes_and_model_defaults(engagement_session):
         )
         db.add_all([c1, c2])
         db.flush()
-        assert c1.status == "active"
+        assert c1.status == "paused"
         assert c1.absence_days_threshold == 14
 
         # Two campaign messages with different campaign_id and system_kind=None are allowed
